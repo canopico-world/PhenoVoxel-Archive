@@ -133,7 +133,7 @@ export function prepareAsset(gltf,s,asset){
 }
 function resetPose(m,useBind=false){for(const [o,b] of (useBind?m.bind:m.rest)){o.position.copy(b.position);o.quaternion.copy(b.quaternion);o.scale.copy(b.scale);}m.root.position.set(0,0,0);m.root.rotation.set(0,0,0);m.root.scale.setScalar(1);}
 export function selectAssetMotion(m,motion){
-  if(m.mouseAtlas){m.current=motion;if(['whisk','steer-whisk'].includes(motion))return 'Slowed whisker study / illustrative angles and timing';return motion==='tail-sweep'?'Shared tail deformation / illustrative timing':'Mouse atlas / reconstructed stance';}
+  if(m.mouseAtlas){m.current=motion;if(['walk','trot','run'].includes(motion))return 'Slowed in place / illustrative joint motion';if(['whisk','steer-whisk'].includes(motion))return 'Slowed whisker study / illustrative angles and timing';return motion==='tail-sweep'?'Shared tail deformation / illustrative timing':'Mouse atlas / reconstructed stance';}
   if(m.anatomyRevision){m.current=motion;return ['observe','stand'].includes(motion)?'Registered anatomy atlas / adult male reference':'Shared anatomy / authored joint motion / uncalibrated tissue mechanics';}
  if(m.salamanderRevision){m.current=motion;return motion==='observe'?'Repaired source skeleton · photographic surface':'Finite underwater walking reconstruction · comparative kinematics';}
  if(m.asset?.viewerRig?.fruitFlyStudy==='0.7.16'){m.current=motion;return motion==='observe'?'Source body · reconstructed PBR cuticle':motion==='fly'?'Published wing pattern · 436× slowed · 218 Hz source setting':'Fitted walking trajectory · 10× slowed · body-fixed view';}

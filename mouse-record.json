@@ -31,7 +31,7 @@
   "nutrition": "Omnivory",
   "habitat": "Grasslands, agricultural land and human settlements",
   "range": "Widely introduced worldwide. The atlas represents a laboratory specimen.",
-  "summary": "Explore how a house mouse uses its whiskers to sample nearby surfaces. Compare its intact exterior with a laboratory anatomy atlas, then investigate colour detection and ultrasonic calls.",
+  "summary": "Compare walking, trotting and bounding, follow a whisker sweep, or open the body atlas. Explore 15 mouse lab activities on movement, cartilage, genetics, senses, physiology and behavior.",
   "anatomy": [],
   "visual": {
     "kind": "mouse",
@@ -47,6 +47,108 @@
         "status": "illustrative",
         "validated": false
       }
+    },
+    {
+      "id": "walk",
+      "label": "Walk",
+      "description": "A slow four-beat walk. A hind paw leads the forepaw on the same side.",
+      "studyDuration": 6,
+      "studyStages": [
+        {
+          "label": "Right hind",
+          "time": 0
+        },
+        {
+          "label": "Right fore",
+          "time": 0.375
+        },
+        {
+          "label": "Left hind",
+          "time": 0.75
+        },
+        {
+          "label": "Left fore",
+          "time": 1.125
+        },
+        {
+          "label": "End",
+          "time": 6
+        }
+      ],
+      "rendering": {
+        "status": "illustrative",
+        "validated": false
+      },
+      "studyTitle": "Walking contacts",
+      "studyNote": "Slowed in place. Footfall patterns follow Bellardita & Kiehn (2015). Joint paths, stride distance and display timing are illustrative."
+    },
+    {
+      "id": "trot",
+      "label": "Trot",
+      "description": "Diagonal pairs alternate support. Compare the right forepaw with the left hind paw.",
+      "studyDuration": 6,
+      "studyStages": [
+        {
+          "label": "First diagonal",
+          "time": 0
+        },
+        {
+          "label": "Other diagonal",
+          "time": 0.5
+        },
+        {
+          "label": "One stride",
+          "time": 1
+        },
+        {
+          "label": "End",
+          "time": 6
+        }
+      ],
+      "rendering": {
+        "status": "illustrative",
+        "validated": false
+      },
+      "studyTitle": "Diagonal support",
+      "studyNote": "Slowed in place. Footfall patterns follow Bellardita & Kiehn (2015). Joint paths, stride distance and display timing are illustrative."
+    },
+    {
+      "id": "run",
+      "label": "Run",
+      "description": "A fast bound. Both hind paws move together, followed by the forepaws. Two aerial intervals separate contacts.",
+      "studyDuration": 6,
+      "studyStages": [
+        {
+          "label": "Hind contact",
+          "time": 0
+        },
+        {
+          "label": "Airborne",
+          "time": 0.33
+        },
+        {
+          "label": "Fore contact",
+          "time": 0.43
+        },
+        {
+          "label": "Release",
+          "time": 0.7
+        },
+        {
+          "label": "One bound",
+          "time": 0.75
+        },
+        {
+          "label": "End",
+          "time": 6
+        }
+      ],
+      "rendering": {
+        "status": "illustrative",
+        "validated": false
+      },
+      "studyTitle": "Running bound",
+      "studyNote": "Slowed in place. Footfall patterns follow Bellardita & Kiehn (2015). Joint paths, stride distance and display timing are illustrative."
     },
     {
       "id": "tail-sweep",
@@ -190,7 +292,7 @@
       "id": "mouse-field",
       "title": "Denman et al. (2018)",
       "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5762155/",
-      "scope": "Behavioral UVÃ¢â‚¬â€œgreen discrimination at four visual-field elevations.",
+      "scope": "Behavioral UV–green discrimination at four visual-field elevations.",
       "accessed": "2026-11-23"
     },
     {
@@ -213,6 +315,36 @@
       "url": "https://doi.org/10.7554/eLife.07892.005",
       "scope": "High-speed overground walking observation with tracked paws in side and mirror views. Independent wild-type mouse.",
       "accessed": "2026-11-23"
+    },
+    {
+      "id": "mouse-gait",
+      "title": "Bellardita & Kiehn (2015), Fig. 1",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4469368/",
+      "scope": "Limb phases and speed-associated gaits in freely moving mice."
+    },
+    {
+      "id": "mouse-steps",
+      "title": "Machado et al. (2015), Fig. 2 data",
+      "url": "https://doi.org/10.7554/eLife.07892.007",
+      "scope": "Front-right stance duration. PhenoVoxel compares two speed ranges within mouse."
+    },
+    {
+      "id": "mouse-ear",
+      "title": "Cao et al. (1997)",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/9252594/",
+      "scope": "Cartilage shaped like an outer ear in mice."
+    },
+    {
+      "id": "mouse-stromal",
+      "title": "Zhang et al. (2014)",
+      "url": "https://doi.org/10.1016/j.biomaterials.2014.02.043",
+      "scope": "Cartilage cells and bone marrow stromal cells in an ear-shaped construct."
+    },
+    {
+      "id": "mouse-tyr",
+      "title": "Mouse tyrosinase alleles (2016), Table 1",
+      "url": "https://doi.org/10.1371/journal.pone.0155812",
+      "scope": "Pigmentation outcomes in 13 CRISPR-Cas9 founders."
     }
   ],
   "modelAsset": {
@@ -222,7 +354,7 @@
     "source": "https://qasim-hussain-code.github.io/MouseBio_3D/",
     "license": "CC BY-SA 4.0 (body); CC BY 4.0 (separate neuron)",
     "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
-    "changes": "Display simplification, system colors and shared authored tail deformation.",
+    "changes": "Display simplification, coat, layered anatomy, illustrative motion and research reconstructions.",
     "physiologicalValidation": false,
     "anatomyVersion": "0.7.29",
     "report": "comparative-anatomy-review.html#mouse"

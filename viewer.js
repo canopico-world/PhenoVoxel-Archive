@@ -7,6 +7,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { buildSpecimen, animateSpecimen } from './models.js';
 import {hasTexturedAsset,loadTexturedSpecimen} from './asset-loader.js';
 import {updateSpecimenLandmarks} from './surface-landmarks.js';
+import {changeMouseStudy} from './mouse-anatomy.js';
 import {animateAsset,selectAssetMotion} from './asset-motion.js';
 import {clone as cloneSkeleton} from 'three/addons/utils/SkeletonUtils.js';
 import archive from './species.json';
@@ -55,7 +56,17 @@ export function createViewer(container,{onFeature,onReady,onError}){
  function disposeObject(g){g.userData.disposeAnatomy?.();if((exportPins.get(g)||0)>0){deferredDisposals.add(g);return;}const geometries=new Set(g.movementGeometries||[]),materials=new Set(),skeletons=new Set();g.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.skeleton)skeletons.add(o.skeleton);if(o.material)(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>materials.add(m));});geometries.forEach(x=>x.dispose());skeletons.forEach(x=>x.dispose());const textures=new Set();materials.forEach(m=>{for(const value of Object.values(m))if(value?.isTexture)textures.add(value);m.dispose();});textures.forEach(t=>t.dispose());const bitmaps=new Set();textures.forEach(t=>{const images=Array.isArray(t.source?.data)?t.source.data:[t.source?.data];images.forEach(image=>{if(typeof image?.close==='function')bitmaps.add(image);});});bitmaps.forEach(image=>image.close());}
  function clearInspection(){if(container.dataset.anatomyUnderside==='true'){pedestal.visible=!(model?.root.userData.aquaticStudy||model?.root.userData.hideStudioGround);grid.visible=!(model?.root.userData.aquaticStudy||model?.root.userData.hideStudioGround);controls.maxPolarAngle=Math.PI*.49;}container.dataset.anatomyUnderside='false';}
  function fitCamera({developmentContext=!(paused&&motion==='grow'&&model?.root.userData.development)}={}){if(!model)return;if(model.anatomyRevision?.microscopy)return;container.dataset.anatomyFocus='';const bounds=renderedBounds(model.root);if(model.motionBounds?.[motion])bounds.union(model.motionBounds[motion]);if(developmentContext&&['grow','unfurl','spread','bud','fold','trap'].includes(motion)&&model.displayBounds)bounds.union(model.displayBounds);const docked=!!container.closest('.atlas-model');const reserved=(document.querySelector('#viewer-actions')?.offsetHeight||50)+116,bottomLimit=model.anatomyRevision?.preset==='overview'?-.52:(model.birdRevision||model.asset?.cetaceanSourceVersion==='0.6.80')?-.52:Math.min(-.25,Math.max(-.33,-1+2*reserved/container.clientHeight)),stageInspection=!developmentContext&&motion==='grow'&&model.root.userData.development;fitSpecimenCamera(camera,controls,bounds,{bottomLimit:docked?-.84:bottomLimit,topLimit:docked?.90:model.anatomyRevision?.preset==='overview'?.76:model.birdRevision?.63:.86,minDistance:stageInspection?.30:1});needsRender=true;}
- function resize(){const w=container.clientWidth,h=container.clientHeight;if(w<1||h<1)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();fitCamera();needsRender=true;}
+ function frameMouseBack(){
+  controls.target.set(-.55,1.02,0);
+  const distance=Math.max(2.9,4.55/camera.aspect);
+  camera.position.copy(controls.target).addScaledVector(new THREE.Vector3(-.06,.85,.50).normalize(),distance);
+  controls.update();
+  needsRender=true;
+ }
+ function resize(){const w=container.clientWidth,h=container.clientHeight;if(w<1||h<1)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();
+  if (model?.mouseAtlas?.study?.kind==='ear' && !container.closest('.atlas-model')) frameMouseBack();
+  else fitCamera();
+  needsRender=true;}
  function drawNow(){
   anatomyScaleNote.hidden=!model?.anatomyRevision?.microscopy;
   container.dataset.poseTime=String(+time.toFixed(3));
@@ -121,7 +132,12 @@ export function createViewer(container,{onFeature,onReady,onError}){
     controls.enableDamping=!renderer.isSoftwareRenderer||!model.organismRevision;const aquatic=['fish','cetacean','jelly','octopus','turtle'].includes(model.kind);pedestal.visible=grid.visible=!(model.root.userData.aquaticStudy||model.root.userData.hideStudioGround);base.material.color.set(aquatic?'#29444a':'#25343b');terrain.visible=habitat&&!aquatic&&!model.root.userData.hideStudioGround&&!['cell','network'].includes(model.kind);this.setWireframe(wire);this.reset();this.setMotion(motion);container.dataset.ready=String(!contextLost);status.hidden=!contextLost;poseDirty=true;drawNow();if(model.anatomyRevision)container.dispatchEvent(new CustomEvent('anatomy-change'));
    }catch(error){if(token!==generation)return;container.dataset.model='unavailable';container.dataset.ready='false';status.textContent='This 3D file could not load. Retry this species; its photograph and scientific record remain available.';status.hidden=false;onError(status.textContent);}
   },
-  setMotion(v){clearInspection();v=plantAction(model?.id,v);motion=v;time=0;container.dataset.poseTime='0';poseDirty=true;container.dataset.motion=v;if(model?.textured){const scope=selectAssetMotion(model,v);container.dataset.animation=scope;document.querySelector('.timing-note').textContent=scope;
+  setMotion(v){
+   if (model?.mouseAtlas?.study) {
+    changeMouseStudy(model,null);
+    container.dispatchEvent(new CustomEvent('mouse-study-end'));
+   }
+   clearInspection();v=plantAction(model?.id,v);motion=v;time=0;container.dataset.poseTime='0';poseDirty=true;container.dataset.motion=v;if(model?.textured){const scope=selectAssetMotion(model,v);container.dataset.animation=scope;document.querySelector('.timing-note').textContent=scope;
    animateAsset(model,v,0);if(model.aureliaFeeding&&v==='forage')this.setView('underside');else fitCamera();
   }else{const scope=model?.botanicalRig?'Original botanical surface · illustrative organ motion':'Authored reconstruction · illustrative timing';container.dataset.animation=scope;document.querySelector('.timing-note').textContent=scope;if(model){animateSpecimen(model,v,0);if((model.musselFeeding||model.oysterFeeding||model.myaFeeding||model.quahogFeeding)&&v==='filter')this.setView('top');else fitCamera();}}drawNow();},setPaused(v){paused=v;if(!v&&model?.movementStudy&&time>=model.movementStudy.duration){time=0;poseDirty=true;needsRender=true;}if(!v&&model?.root.userData.development)fitCamera();return time;},setSpeed(v){speed=v;},
   setTime(v){if(!Number.isFinite(v))return;if(!(model?.aureliaFeeding&&motion==='forage'&&container.dataset.cameraView==='underside'))clearInspection();time=Math.max(0,v);paused=true;if(model){if(model.textured)animateAsset(model,motion,time);else animateSpecimen(model,motion,time);updateSpecimenLandmarks(model);fitCamera({developmentContext:!(motion==='grow'&&model.root.userData.development)});}poseDirty=true;container.dataset.poseTime=String(time);needsRender=true;drawNow();},
@@ -137,8 +153,21 @@ export function createViewer(container,{onFeature,onReady,onError}){
    needsRender=true;drawNow();return true;
   },
   mouseState(){return model?.mouseAtlas||null;},
+  showMouseStudy(study, frame){
+   if (!model?.mouseAtlas) return;
+   changeMouseStudy(model,study);
+   if (frame && study?.kind==='ear') {
+    frameMouseBack();
+   } else if (frame) this.reset();
+   needsRender=true;
+   drawNow();
+  },
   async changeMouse(c){
    const current=model,a=current?.mouseAtlas;if(!a)return;
+   if (a.study) {
+    changeMouseStudy(current,null);
+    container.dispatchEvent(new CustomEvent('mouse-study-end'));
+   }
    const request=a.viewRequest=(a.viewRequest||0)+1;
    if(c.cell){await showMouseCell(current);if(current!==model||request!==a.viewRequest)return;}
    if(c.overview)c={only:[...a.defaults],opacity:1,selected:null};
@@ -151,7 +180,9 @@ export function createViewer(container,{onFeature,onReady,onError}){
    if(c.only)a.visible=new Set(c.only);
    for(const id of c.ids||(c.id?[c.id]:[])){if(c.show)a.visible.add(id);else a.visible.delete(id);}
    if(c.opacity!==undefined)a.opacity=c.opacity;
-   applyMouseVisibility(current);needsRender=true;
+   applyMouseVisibility(current);
+   if (a.gait) animateAsset(current,motion,time);
+   needsRender=true;
    if(previousFrame!==a.cellMode||c.only?.length>1)this.reset();
    if(c.focus){
     const mesh=a.parts.get(c.focus);mesh.updateWorldMatrix(true,false);

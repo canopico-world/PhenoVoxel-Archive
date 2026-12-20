@@ -1,3 +1,5 @@
+import {setMouseStudy} from './mouse-research-model.js';
+import {updateGait} from './mouse-gait.js';
 import {mouseMuseumExterior} from './mouse-museum-coat.js';
 import {mouseExteriorIds,mouseCoatTextures,coatSurface} from './specimen-exteriors.js';
 import * as T from 'three';
@@ -89,14 +91,20 @@ export function applyMouseVisibility(m){
   if(a.cell)a.cell.visible=a.cellMode;
   const museum=a.opacity===1&&[...a.visible].every(id=>a.defaults.has(id))&&a.visible.size>1;
   for(const[id,mesh]of a.parts){
+    // The bare atlas has its own eyelids, pinnae and facial landmarks.
+    const bare = a.study?.kind === 'ear';
     const cover=a.exterior.get(id);
-    if(cover)cover.visible=museum&&a.visible.has(id);
-    mesh.visible=a.visible.has(id)&&!(museum&&cover);
+    if(cover)cover.visible=!bare&&museum&&a.visible.has(id);
+    mesh.visible=a.visible.has(id)&&!(museum&&cover&&!bare);
     mesh.material.emissive.setHex(id===a.selected?0x51361b:0);
     const alpha=['living:skin','living:tail'].includes(id)?a.opacity:1;
     mesh.material.opacity=alpha;mesh.material.transparent=alpha<1;mesh.material.depthWrite=alpha>=1;
     mesh.renderOrder=alpha<1?1:0;
   }
+}
+export function changeMouseStudy(m,study){
+  setMouseStudy(m.mouseAtlas,study);
+  applyMouseVisibility(m);
 }
 export async function showMouseCell(m){
   const a=m.mouseAtlas;
@@ -116,6 +124,7 @@ export async function showMouseCell(m){
   }
 }
 export function animateMouse(m,action,time){
+  const gait = updateGait(m.mouseAtlas,action,time);
   const active=action==='tail-sweep',t=Math.max(0,Math.min(6,time));
   const k=active?Math.sin(Math.PI*t/6)**2:0;
   for(const mesh of m.mouseAtlas.moving)mesh.morphTargetInfluences[0]=k;
@@ -126,7 +135,11 @@ export function animateMouse(m,action,time){
     const side=shaft.userData.whiskSide;
     shaft.rotation.z=T.MathUtils.degToRad(-side*9.3*sweep+14*steering);
   }
-  m.current=action;m.movementStudy.duration=active||whisk?6:0;
+  m.current=action;m.movementStudy.duration=active||whisk||gait?6:0;
+  if(gait){
+    m.root.userData.movementStudy={time:gait.time,duration:6,stage:gait.stage};
+    return;
+  }
   if(whisk){
     m.root.userData.movementStudy={time:t,duration:6,stage:t===0||t===6?'Reference whisker position':action==='steer-whisk'?'Unequal left and right sweep centres':Math.cos(Math.PI*t)>0?'Whiskers sweep forward':'Whiskers sweep back'};
     return;

@@ -142,15 +142,16 @@ function renderBehaviors(){
  }
  document.querySelector('#feeding-stages')?.remove();
  const active=actions.find(b=>b.id===state.motion);
- document.querySelector('#fly-timeline, #eagle-timeline')?.remove();
+ document.querySelector('#fly-timeline, #eagle-timeline, #mouse-timeline')?.remove();
  document.querySelectorAll('.eagle-landing-controls').forEach(group=>group.remove());
  const eagleTransition=state.selected.modelAsset?.eagleVersion==='0.7.27'&&['takeoff','landing'].includes(state.motion);
- if((isFly||eagleTransition)&&active?.studyDuration){
-  const studyId=isFly?'fly':'eagle';
+ const isMouse=state.selected.id===mouseRecord.id;
+ if((isFly||eagleTransition||isMouse)&&active?.studyDuration){
+  const studyId=isMouse?'mouse':isFly?'fly':'eagle';
   const timeline=document.createElement('div');timeline.id=studyId+'-timeline';timeline.className='fly-timeline';
   const label=isFly?'Fruit fly study timeline':active.label+' study timeline';
   const displayTime=isFly?'Inspect display time':'Display time';
-  timeline.innerHTML=`<label for="${studyId}-scrub">${displayTime} · ${active.studyDuration} s</label><input id="${studyId}-scrub" type="range" min="0" max="${active.studyDuration}" step="0.02" value="0" aria-label="${esc(label)}"><button type="button">Reset study</button>`;
+  timeline.innerHTML=`<label for="${studyId}-scrub">${displayTime} · ${active.studyDuration} s</label><input id="${studyId}-scrub" type="range" min="0" max="${active.studyDuration}" step="${isMouse?0.005:0.02}" value="0" aria-label="${esc(label)}"><button type="button">Reset study</button>`;
   const scrub=timeline.querySelector('input');const pauseAt=t=>{viewer.setTime(t);$('#study-time').value=String(t);scrub.value=String(t);state.playing=false;$('#play-pause').setAttribute('aria-label','Play animation');$('#play-pause').innerHTML=icon('play');refreshIcons();};
   scrub.oninput=()=>pauseAt(Number(scrub.value));timeline.querySelector('button').onclick=()=>pauseAt(0);
 
@@ -369,4 +370,4 @@ window.addEventListener('pagehide',()=>viewer.dispose(),{once:true});
 
 
 // Keep the finite study sliders synchronized with the rendered time.
-new MutationObserver(()=>{const slider=document.querySelector('#fly-scrub, #eagle-scrub');if(slider){const t=document.querySelector('#viewer').dataset.poseTime;slider.value=t;document.querySelector('#study-time').value=t;}}).observe(document.querySelector('#viewer'),{attributes:true,attributeFilter:['data-pose-time']});
+new MutationObserver(()=>{const slider=document.querySelector('#fly-scrub, #eagle-scrub, #mouse-scrub');if(slider){const t=document.querySelector('#viewer').dataset.poseTime;slider.value=t;document.querySelector('#study-time').value=t;}}).observe(document.querySelector('#viewer'),{attributes:true,attributeFilter:['data-pose-time']});

@@ -1,3 +1,4 @@
+import {mountMouseResearch} from './mouse-research.js';
 import {cellSource} from './mouse-anatomy.js';
 export function mountMouseLab({viewer,host}){
   const panel=document.createElement('section');panel.className='anatomy-lab';panel.id='anatomy-lab';
@@ -91,6 +92,7 @@ export function mountMouseLab({viewer,host}){
   $('[data-reset]').onclick=()=>{const t=$('[data-time]');t.value='0';t.dispatchEvent(new Event('input'))};
   $('[data-pause]').onclick=()=>document.querySelector('#play-pause').click();
   $('[data-cell]').onclick=async()=>{const b=$('[data-cell]');b.disabled=true;try{await action({cell:!viewer.mouseState().cellMode});refresh()}catch(error){$('[role=status]').textContent=error.message}finally{b.disabled=false}};
+  const clearResearch = mountMouseResearch(viewer,container,refresh);
   const actions=document.querySelector('#viewer-actions');
   const revealWhiskers=e=>{if(['whisk','steer-whisk'].includes(e.target.closest('[data-motion]')?.dataset.motion)){
     action({overview:true});refresh();
@@ -99,5 +101,5 @@ export function mountMouseLab({viewer,host}){
   const picked=e=>select(e.detail);container.addEventListener('mouse-pick',picked);
   const obs=new MutationObserver(changes=>{if(changes.some(c=>c.attributeName==='data-model'))refresh();if(document.activeElement!==$('[data-time]'))$('[data-time]').value=container.dataset.poseTime||0;});
   obs.observe(container,{attributes:true,attributeFilter:['data-model','data-pose-time']});refresh();
-  return ()=>{actions?.removeEventListener('click',revealWhiskers,true);obs.disconnect();container.removeEventListener('mouse-pick',picked);panel.remove()};
+  return ()=>{clearResearch();actions?.removeEventListener('click',revealWhiskers,true);obs.disconnect();container.removeEventListener('mouse-pick',picked);panel.remove()};
 }
