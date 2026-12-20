@@ -49,3 +49,117 @@ test('Trial fractions, geometric area, modeled strategy and cohort comparisons s
   assert.equal(result('escape',0).value,'94.7% escape trials');
   assert.equal(result('escape',1).value,'3.4% escape trials');
 });
+
+import {measure,rhythmFrame} from './mouse-measures.js';
+import {createTrack,acts,step,nest,feeder} from './mouse-cage-path.js';
+import {posture,bindCageRig} from './mouse-cage-rig.js';
+import * as T from 'three';
+import {NodeIO} from '@gltf-transform/core';
+import {EXTMeshoptCompression} from '@gltf-transform/extensions';
+import {MeshoptDecoder} from 'meshoptimizer';
+import {mouseMuseumExterior} from './mouse-museum-coat.js';
+
+test('all twelve inputs update their own spatial measurement and only rate studies animate an organ',()=>{
+  for(const s of investigations){
+    const sets=[];
+    for(let i=0;i<s.options.length;i++){
+      const outputs=[];
+      for(const x of s.scale?[s.scale[1],s.scale[2]]:[undefined]){
+        const r=measure(s.id,i,x,result(s.id,i,x));
+        assert.ok(r.note && r.label);
+        assert.ok(r.arcs.concat(r.marks).every(f=>f>=0&&f<=1));
+        assert.equal(!!r.hz,['torpor','recovery'].includes(s.id));
+        outputs.push(JSON.stringify(r));
+      }
+      assert.equal(new Set(outputs).size,outputs.length,s.id);
+      sets.push(outputs.join());
+    }
+    assert.equal(new Set(sets).size,s.options.length,s.id);
+  }
+});
+test('time window, slow playback and rate are independent of the mesh excursion',()=>{
+  for(const [id,i,hz] of [['recovery',0,2],['recovery',2,4],['torpor',0,607/60],['torpor',1,158/60]]){
+    const r=measure(id,i,3,result(id,i,3));
+    assert.equal(r.hz,hz);
+    assert.equal(rhythmFrame(r,2/hz).contraction,1);
+    assert.equal(rhythmFrame(r,4/hz).contraction,0);
+    assert.equal(rhythmFrame(r,6).progress,.5);
+    assert.equal(rhythmFrame(r,12).progress,0);
+  }
+});
+test('cage paths repeat from a seed across different frame intervals',()=>{
+  const a=createTrack(51),b=createTrack(51),c=createTrack(19);
+  for(let i=0;i<12000;i++)a.advance(step);
+  for(let i=0;i<2000;i++)b.advance(.1);
+  c.advance(200);assert.deepEqual(a.s,b.s);assert.notDeepEqual(a.s.samples,c.s.samples);
+});
+test('automatic bouts remain bounded and reach nest and food before rest or handling',()=>{
+  for(const seed of [0,319,87,9976]){
+    const track=createTrack(seed),s=track.s;
+    for(let j=0;j<60*670;j++){
+      const x=s.x,z=s.z;
+      track.advance(step);
+      assert.ok(Math.hypot(x-s.x,z-s.z)<2.5);
+      assert.ok(Math.abs(s.x)<=94.01 && Math.abs(s.z)<=58);
+      if(s.act==='feed')assert.ok(Math.hypot(s.x+49-feeder[0],s.z-feeder[1])<.01);
+      if(s.act==='sleep')assert.ok(Math.hypot(s.x-nest[0],s.z-nest[1])<.01);
+      assert.ok(s.weight>=0&&s.weight<=1);
+    }
+    assert.ok(Object.values(s.totals).every(t=>t>0));
+    assert.ok(Math.abs(Object.values(s.totals).reduce((x,y)=>x+y)-s.clock)<.001);
+    assert.ok(s.samples.length<=6000&&s.events.length<=600);
+  }
+});
+test('manual cues route to targets, including repeated requests, and permit autonomous continuation',()=>{
+  const track=createTrack(612);
+  for(const act of ['groom','feed','feed','sleep','sleep','rear','sit','sniff','walk']){
+    track.request(act);
+    for(let j=0;j<160;j++){
+      track.advance(.05);
+      if(track.s.act===act&&track.s.weight>.5)break;
+    }
+    assert.equal(track.s.act,act);
+  }
+  assert.throws(()=>track.request('invalid'),RangeError);
+});
+test('the coat, both paws, eyes, nose and whisker roots stay registered and restore after cage poses',async()=>{
+  await MeshoptDecoder.ready;
+  const doc=await new NodeIO().registerExtensions([EXTMeshoptCompression]).registerDependencies({'meshopt.decoder':MeshoptDecoder}).read('mouse-exterior-v0732.glb');
+  const parts=new Map();
+  for(const node of doc.getRoot().listNodes()){
+    if(!node.getMesh())continue;
+    const id=node.getExtras().structureId;
+    const source=node.getMesh().listPrimitives()[0];
+    const geo=new T.BufferGeometry();
+    geo.setAttribute('position',new T.BufferAttribute(source.getAttribute('POSITION').getArray(),3));
+    geo.setIndex(new T.BufferAttribute(source.getIndices().getArray(),1));
+    const mesh=new T.Mesh(geo,new T.MeshStandardMaterial());
+    mesh.userData.structureId=id;parts.set(id,mesh);
+  }
+  const exterior=mouseMuseumExterior(parts,new T.Texture()),body=new T.Group(),shafts=[];
+  exterior.get('living:vibrissae').traverse(o=>{if(o.userData.whiskSide)shafts.push(o);});
+  const skin=exterior.get('living:skin').children[0],paw=parts.get('living:forepaws'),tail=parts.get('living:tail');
+  const copy=[skin,paw,tail].map(m=>m.geometry.attributes.position.array.slice());
+  const rig=bindCageRig({body,parts,exterior,shafts});
+  const track=createTrack(319),s=track.s;
+  for(const act of Object.keys(acts)){
+    const pose={...s,act,clock:9,elapsed:2,duration:4,weight:1};
+    const frame=rig.update(pose);
+    assert.ok(frame.head.elements.every(Number.isFinite));
+    assert.ok(exterior.get('living:eyes').matrix.equals(exterior.get('living:nose').matrix));
+    assert.equal(exterior.get('living:eyes').visible,act!=='sleep');
+    for(const m of [skin,paw,tail])assert.ok(m.geometry.attributes.position.array.every(Number.isFinite));
+    if(act==='groom'){
+      const tip=new T.Vector3(.019,.006,.009).applyMatrix4(frame.head);
+      for(let j=0;j<2;j++){
+        const point=new T.Vector3(.0185+(j?1:-1)*.0075,.025,-.0058).applyMatrix4(frame.wrists[j]).applyMatrix4(frame.torso);
+        assert.ok(point.distanceTo(tip)<.014);
+      }
+      assert.ok(!frame.wrists[0].equals(posture({...pose,elapsed:2.13}).wrists[0]));
+    }
+  }
+  rig.dispose();
+  assert.equal(body.children.length,0);
+  for(const [i,m] of [skin,paw,tail].entries())assert.deepEqual(copy[i],m.geometry.attributes.position.array);
+  assert.ok(shafts.length===42&&shafts.every(m=>m.rotation.z===0));
+});

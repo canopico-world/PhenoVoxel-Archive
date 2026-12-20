@@ -1,0 +1,202 @@
+import * as T from 'three';
+import {acts,nest,feeder,createTrack,rng} from './mouse-cage-path.js';
+import {bindCageRig} from './mouse-cage-rig.js';
+
+function habitat(){
+  const cage=new T.Group(),random=rng(442);
+  cage.scale.setScalar(.019);
+  const add=(geo,material,x,y,z,parent=cage)=>{
+    const m=new T.Mesh(geo,material);m.position.set(x,y,z);parent.add(m);return m;
+  };
+  const mat=color=>new T.MeshStandardMaterial({color,roughness:.88});
+  const box=(x,y,z)=>new T.BoxGeometry(x,y,z);
+  const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=676;
+  const g=canvas.getContext('2d');g.fillStyle='#ac9e82';g.fillRect(0,0,1024,676);
+  for(let i=0;i<35000;i++){
+    const x=random()*1024,y=random()*676;
+    g.save();g.translate(x,y);g.rotate(random()*Math.PI);
+    g.fillStyle=['#9e886a','#d4c7a8','#bea988','#e1d2b3','#b7a78b'][i%5];
+    g.fillRect(0,0,random()*18+1,random()*4+1);g.restore();
+  }
+  const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;
+  const floor=add(box(340,3,224),new T.MeshStandardMaterial({map:tex,roughness:1}),0,-1.5,0);
+  floor.receiveShadow=true;
+  const glass=new T.MeshBasicMaterial({color:0x83e3de,transparent:true,opacity:.059,depthWrite:false,side:T.DoubleSide});
+  const rim=new T.MeshStandardMaterial({color:0x719e9b,transparent:true,opacity:.54,depthWrite:false});
+  for(const side of [-1,1]){
+    add(box(340,82,1),glass,0,41,112*side);
+    add(box(1,82,224),glass,170*side,41,0);
+    for(const y of [0,82]){
+      add(box(342,1.7,1.6),rim,0,y,112*side);
+      add(box(1.6,1.7,224),rim,170*side,y,0);
+    }
+    for(const z of [-112,112])add(box(1.8,82,1.8),rim,170*side,41,z);
+  }
+  // Nest material and pellets are landmarks, with an open sightline.
+  const chips=new T.InstancedMesh(box(1,1,1),mat(0xffffff),230);
+  const obj=new T.Object3D();
+  for(let i=0;i<230;i++){
+    const r=Math.sqrt(random()),a=random()*Math.PI*2;
+    obj.position.set(nest[0]+r*Math.cos(a)*48,random()*1.5+r**7*3,nest[1]+r*Math.sin(a)*33);
+    obj.rotation.set(random()*.4,a+random(),random()*.28);
+    obj.scale.set(7+random()*12,.45,2+random()*5);obj.updateMatrix();
+    chips.setMatrixAt(i,obj.matrix);chips.setColorAt(i,new T.Color(['#f0e6cd','#e1d6bf','#fff9e7','#d5c6a8'][i%4]));
+  }
+  cage.add(chips);
+  const chow=mat('#905736');
+  for(let i=0;i<13;i++){
+    const pellet=add(new T.CylinderGeometry(2.6,2.8,7,9),chow,feeder[0]+random()*15,2.6,feeder[1]+random()*23-12);
+    pellet.rotation.set(Math.PI/2,random()*3,0,'YXZ');
+  }
+  const shadowCanvas=document.createElement('canvas');shadowCanvas.width=shadowCanvas.height=128;
+  const ctx=shadowCanvas.getContext('2d'),falloff=ctx.createRadialGradient(64,64,5,64,64,64);
+  falloff.addColorStop(0,'#291c12a6');falloff.addColorStop(.68,'#2c201541');falloff.addColorStop(1,'#2c201500');
+  ctx.fillStyle=falloff;ctx.fillRect(0,0,128,128);
+  const actor=new T.Group();cage.add(actor);
+  const shadow=add(new T.PlaneGeometry(118,54),new T.MeshBasicMaterial({map:new T.CanvasTexture(shadowCanvas),transparent:true,depthWrite:false}),-4,.24,0,actor);
+  shadow.rotation.x=-Math.PI/2;
+  const held=add(new T.CylinderGeometry(2.35,2.6,5,10),chow,0,0,0,actor);
+  held.rotation.x=Math.PI/2;
+  const trail=new T.Line(new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(new Float32Array(180*3),3)),new T.LineBasicMaterial({color:0x065963}));
+  trail.frustumCulled=false;trail.visible=false;cage.add(trail);
+  return {cage,actor,held,trail,shadow};
+}
+const pad=n=>String(n).padStart(2,'0');
+const stamp=t=>pad(Math.floor(t/60))+':'+pad(Math.floor(t%60));
+export function cageView({model,container,camera,controls,invalidate},panel){
+  const q=s=>panel.querySelector(s);
+  const a=model.mouseAtlas,body=a.body;
+  const {cage,actor,held,trail,shadow}=habitat();
+  const rig=bindCageRig(a),saved=body.position.clone(),scale=body.scale.clone();
+  const priorAuto=controls.autoRotate;
+  model.root.add(cage);actor.add(body);
+  body.position.set(-50,7.2,-18.5);body.scale.setScalar(1000);
+  const hud=document.createElement('div');hud.className='ml-caption';container.append(hud);
+  const lastTarget=new T.Vector3();
+  let track=createTrack(319),paused=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let follow=false,dirty=true,reported=-1,speed=1;
+  const where=()=>new T.Vector3(track.s.x*.019,.54,track.s.z*.019);
+  function frame(){
+    controls.autoRotate=false;
+    controls.minDistance=.65;controls.maxDistance=24;
+    const origin=follow?where():new T.Vector3(0,.42,0);
+    const distance=follow?Math.max(3.35,4.8/camera.aspect):Math.max(9.25,12.5/camera.aspect);
+    const dir=follow?new T.Vector3(-.14,.32,1):new T.Vector3(-.17,1.37,1);
+    controls.target.copy(origin);lastTarget.copy(origin);
+    camera.position.copy(origin).addScaledVector(dir.normalize(),distance);controls.update();invalidate();
+  }
+  function setPause(p){
+    paused=p;q('[data-freeze]').textContent=paused?'Play':'Pause';
+    dirty=true;invalidate();
+  }
+  function report(s){
+    q('[data-travel]').textContent=stamp(s.clock)+' · '+Math.round(s.distance)+' mm';
+    for(const [act,t] of Object.entries(s.totals))q('[data-seconds='+act+']').textContent=t.toFixed(1);
+    const events=s.events.filter((e,i)=>i===s.events.length-1||s.events[i+1].time>s.clock-60);
+    const bars=events.map((e,i)=>{
+      const w=(events[i+1]?.time??s.clock)-Math.max(0,s.clock-60,e.time);
+      return '<i title="'+acts[e.what][0]+' · '+w.toFixed(1)+' s" style="background:'+acts[e.what][1]+';width:'+w/60*100+'%"></i>';
+    });
+    q('.cage-history').innerHTML=bars.join('');
+    if(trail.visible){
+      const points=s.samples.slice(-180),p=trail.geometry.attributes.position;
+      points.forEach((r,i)=>p.setXYZ(i,r[2],.7,r[3]));p.needsUpdate=true;
+      trail.geometry.setDrawRange(0,points.length);
+    }
+    reported=s.clock;
+  }
+  function paint(){
+    if(!dirty)return;
+    dirty=false;
+    const s=track.s;
+    actor.position.set(s.x,0,s.z);actor.rotation.y=s.yaw;
+    const pose=rig.update(s);
+    held.visible=s.act==='feed';
+    if(held.visible){
+      const tip=new T.Vector3(.019,.008,.0075).applyMatrix4(pose.head);
+      const pickup=T.MathUtils.smoothstep(pose.feed,.24,.82);
+      held.position.set(tip.y*1000-50,tip.z*1000+7.2,tip.x*1000-18.5).lerp(new T.Vector3(-49,2.6,0),1-pickup);
+    }
+    shadow.scale.x=1-.49*pose.pitch;
+    shadow.position.x=-4+pose.pitch*20;
+    if(follow){
+      const next=where();
+      camera.position.add(next).sub(lastTarget);controls.target.add(next).sub(lastTarget);lastTarget.copy(next);
+    }
+    hud.dataset.act=s.act;hud.dataset.tick=s.tick;
+    hud.textContent=(paused?'Paused · ':'')+(pose.label||acts[s.act][0]);
+    if(s.clock-reported>=.2||paused||reported<0)report(s);
+  }
+  q('[data-freeze]').onclick=()=>setPause(!paused);
+  q('[data-next-act]').onchange=e=>{
+    if(!e.target.value)return;
+    track.request(e.target.value);e.target.value='';setPause(false);
+  };
+  q('[data-follow]').onclick=e=>{
+    follow=!follow;e.currentTarget.textContent=follow?'Full cage':'Follow';frame();
+  };
+  q('[data-path]').onclick=e=>{
+    trail.visible=!trail.visible;
+    e.currentTarget.setAttribute('aria-pressed',String(trail.visible));reported=-1;dirty=true;invalidate();
+  };
+  q('[data-rate]').onchange=e=>speed=Number(e.target.value);
+  q('[data-again]').onclick=()=>{track=createTrack(track.s.seed);reported=-1;frame();setPause(false);};
+  q('[data-new]').onclick=()=>{
+    track=createTrack(Math.floor(Math.random()*900000)+100);
+    q('[data-seed]').textContent=track.s.seed;reported=-1;frame();setPause(false);
+  };
+  q('[data-log]').onclick=()=>{
+    const s=track.s,records=s.samples.map(row=>[s.seed,...row.map(v=>typeof v==='number'?v.toFixed(4):v)].join(','));
+    const file=new Blob(['simulation_seed,model_seconds,behavior,x_mm,z_mm,heading_rad_from_negative_x,speed_mm_s,gait_phase\n'+records.join('\n')],{type:'text/csv'});
+    const anchor=document.createElement('a');
+    anchor.download='phenovoxel-simulation-'+s.seed+'.csv';anchor.href=URL.createObjectURL(file);anchor.click();
+    setTimeout(()=>URL.revokeObjectURL(anchor.href),30000);
+  };
+  q('[data-seed]').textContent=track.s.seed;
+  q('[data-follow]').textContent='Follow';q('[data-rate]').value='1';
+  q('[data-path]').setAttribute('aria-pressed','false');
+  setPause(paused);paint();
+  return {frame,maxStep:.12,active:()=>!paused,advance(dt){track.advance(dt*speed);dirty=true;},paint,
+    dispose(){
+      rig.dispose();hud.remove();
+      model.root.add(body);body.position.copy(saved);body.scale.copy(scale);
+      cage.removeFromParent();
+      const mats=new Set();
+      cage.traverse(o=>{o.geometry?.dispose();if(o.material)mats.add(o.material);if(o.isInstancedMesh)o.dispose();});
+      for(const m of mats){m.map?.dispose();m.dispose();}
+      controls.minDistance=.3;controls.maxDistance=16;controls.autoRotate=priorAuto;
+      for(const el of panel.querySelectorAll('button,select'))el.onclick=el.onchange=null;
+    }
+  };
+}
+
+export function cageHTML(){
+  return `<div class="cage-tools">
+    <button data-freeze>Pause</button><button data-follow>Follow</button><button data-path>Trail</button>
+    <select data-next-act aria-label="Queue a behavior">
+      <option value="">Watch a behavior…</option>
+      ${Object.entries(acts).filter(([k])=>k!=='search').map(([k,[v]])=>'<option value="'+k+'">'+(k==='feed'?'Seek & handle food':v)+'</option>').join('')}
+    </select>
+  </div>
+  <div class="cage-status"><span>Simulated · <b data-seed></b></span><span data-travel></span></div>
+  <div class="cage-history" aria-label="Last minute of simulated activity"></div>
+  <div class="cage-tools">
+    <select data-rate aria-label="Playback speed"><option value=".25">¼ speed</option><option value=".5">½ speed</option><option value="1">1× speed</option><option value="2">2× speed</option></select>
+    <button data-again>Replay</button><button data-new>New path</button>
+  </div>
+  <h3>Inside the home cage</h3>
+  <p>Follow the mouse or rotate the box. Choose a behavior to cue it after the current step. Watch the paws circle the nose, brush the whisker pads and sweep over the face. Trail shows the last 18 seconds.</p>
+  <table class="cage-table"><thead><tr><th>Simulated behavior</th><th>Seconds</th></tr></thead><tbody>
+    ${Object.entries(acts).map(([k,[label,color]])=>'<tr><td><i style="background:'+color+'"></i>'+label+'</td><td data-seconds="'+k+'">0</td></tr>').join('')}
+  </tbody></table>
+  <button data-log>Save simulated path · CSV</button>
+  <p class="mouse-limit">The activity strip covers the last minute. Totals cover this run. CSV samples at 10 Hz and retains up to ten minutes. Coordinates follow the trunk in an illustrative 340 × 224 mm box. Replay repeats the automatic sequence from its seed. Manual cues change that sequence.</p>
+  <details><summary>How closely does this match a mouse?</summary>
+    <p>Behavior categories follow home-cage video observations. Paw order and grooming strokes follow movement studies. A seeded planner varies turns, pauses and destinations, including food and nest visits. Timings and frequencies are chosen to teach the repertoire. Paths come from this simulation. They cannot establish normal activity levels, welfare, hunger or the behavior of a particular mouse.</p>
+    <p>Closed eyes and a low, quiet posture illustrate rest. Assigning a sleep stage requires physiological evidence. The food sequence illustrates handling only. The box is a viewing arena and omits housing equipment.</p>
+    <a href="https://www.nature.com/articles/ncomms1064" target="_blank" rel="noopener">Jhuang et al. · Home-cage video ↗</a> ·
+    <a href="https://doi.org/10.1186/1741-7007-3-4" target="_blank" rel="noopener">Berridge et al. · Face washing ↗</a> ·
+    <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC4763020/" target="_blank" rel="noopener">Speed and gait ↗</a> ·
+    <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC3654789/" target="_blank" rel="noopener">Sleep recordings ↗</a>
+  </details>`;
+}

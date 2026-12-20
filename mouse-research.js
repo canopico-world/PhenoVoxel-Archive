@@ -1,3 +1,4 @@
+import {cageHTML,cageView} from './mouse-cage.js';
 import {phenotypes} from './mouse-research-model.js';
 import {mountInvestigations} from './mouse-investigations-ui.js';
 import './mouse-research.css';
@@ -22,12 +23,14 @@ const earStudies = {
 const labHTML = `
   <div class="mouse-switch" role="group" aria-label="Mouse investigations">
     <strong>Mouse lab</strong>
-    <button data-lab="explore">12 more experiments <span aria-hidden="true">›</span></button>
+    <button data-lab="explore">12 studies</button>
+    <button data-lab="cage">Cage study</button>
     <button data-lab="stride">Paw timing</button>
     <button data-lab="ear">Ear cartilage</button>
     <button data-lab="pigment">CRISPR-Cas9</button>
   </div>
   <div class="mouse-inquiry" hidden>
+    <section data-page="cage">${cageHTML()}</section>
     <section data-page="explore"></section>
     <section data-page="ear">
       <div class="mouse-row" role="group" aria-label="Cartilage study stages">
@@ -125,6 +128,7 @@ export function mountMouseResearch(viewer, container, refresh) {
   const explorer=mountInvestigations({panel:find('[data-page=explore]'),viewer,refresh,focusLab,activeTab:()=>tab,motion});
   function switchTab(next) {
     explorer.clear();
+    lab.parentElement?.classList.toggle('ml-cage',next==='cage');
     lab.parentElement?.classList.toggle('ml-exploring',next==='explore');
     tab = next;
     const home=document.querySelector('.model-home');
@@ -209,6 +213,7 @@ export function mountMouseResearch(viewer, container, refresh) {
     refresh(false);
     switchTab(next);
     if(next==='explore')explorer.choose(0);
+    if(next==='cage')viewer.setMouseScene(context=>cageView(context,find('[data-page=cage]')));
     if (next==='ear') {
       stage='result'; cutaway=false;
       showEar(true);
@@ -258,7 +263,7 @@ export function mountMouseResearch(viewer, container, refresh) {
   const update=()=>{
     const ready=container.dataset.ready==='true' && !!viewer.mouseState();
     buttons('[data-lab]',b=>b.disabled=!ready);
-    if(ready && ['explore','stride','ear','pigment'].includes(deepLink)){
+    if(ready && ['cage','explore','stride','ear','pigment'].includes(deepLink)){
       const target=deepLink;
       deepLink=null;
       requestAnimationFrame(()=>{if(!closed && !tab)open(target)});
@@ -274,5 +279,5 @@ export function mountMouseResearch(viewer, container, refresh) {
   container.addEventListener('mouse-study-end',end);
   switchTab(null);
   update();
-  return ()=>{closed=true;explorer.clear();lab.parentElement?.classList.remove('mouse-investigating','ml-exploring');observer.disconnect();container.removeEventListener('mouse-study-end',end);lab.remove()};
+  return ()=>{closed=true;viewer.setMouseScene(null);explorer.clear();lab.parentElement?.classList.remove('mouse-investigating','ml-exploring','ml-cage');observer.disconnect();container.removeEventListener('mouse-study-end',end);lab.remove()};
 }

@@ -56,6 +56,16 @@ export function createViewer(container,{onFeature,onReady,onError}){
  function disposeObject(g){g.userData.disposeAnatomy?.();if((exportPins.get(g)||0)>0){deferredDisposals.add(g);return;}const geometries=new Set(g.movementGeometries||[]),materials=new Set(),skeletons=new Set();g.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.skeleton)skeletons.add(o.skeleton);if(o.material)(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>materials.add(m));});geometries.forEach(x=>x.dispose());skeletons.forEach(x=>x.dispose());const textures=new Set();materials.forEach(m=>{for(const value of Object.values(m))if(value?.isTexture)textures.add(value);m.dispose();});textures.forEach(t=>t.dispose());const bitmaps=new Set();textures.forEach(t=>{const images=Array.isArray(t.source?.data)?t.source.data:[t.source?.data];images.forEach(image=>{if(typeof image?.close==='function')bitmaps.add(image);});});bitmaps.forEach(image=>image.close());}
  function clearInspection(){if(container.dataset.anatomyUnderside==='true'){pedestal.visible=!(model?.root.userData.aquaticStudy||model?.root.userData.hideStudioGround);grid.visible=!(model?.root.userData.aquaticStudy||model?.root.userData.hideStudioGround);controls.maxPolarAngle=Math.PI*.49;}container.dataset.anatomyUnderside='false';}
  function fitCamera({developmentContext=!(paused&&motion==='grow'&&model?.root.userData.development)}={}){if(!model)return;if(model.anatomyRevision?.microscopy)return;container.dataset.anatomyFocus='';const bounds=renderedBounds(model.root);if(model.motionBounds?.[motion])bounds.union(model.motionBounds[motion]);if(developmentContext&&['grow','unfurl','spread','bud','fold','trap'].includes(motion)&&model.displayBounds)bounds.union(model.displayBounds);const docked=!!container.closest('.atlas-model');const reserved=(document.querySelector('#viewer-actions')?.offsetHeight||50)+116,bottomLimit=model.anatomyRevision?.preset==='overview'?-.52:(model.birdRevision||model.asset?.cetaceanSourceVersion==='0.6.80')?-.52:Math.min(-.25,Math.max(-.33,-1+2*reserved/container.clientHeight)),stageInspection=!developmentContext&&motion==='grow'&&model.root.userData.development;fitSpecimenCamera(camera,controls,bounds,{bottomLimit:docked?-.84:bottomLimit,topLimit:docked?.90:model.anatomyRevision?.preset==='overview'?.76:model.birdRevision?.63:.86,minDistance:stageInspection?.30:1});needsRender=true;}
+ // An optional, reversible illustration owns its own clock while the main rig is at rest.
+ let mouseScene=null;
+ function endMouseScene(notify=false){
+  if(!mouseScene)return;
+  const previous=mouseScene;
+  mouseScene=null;
+  previous.dispose();
+  needsRender=true;
+  if(notify)container.dispatchEvent(new CustomEvent('mouse-study-end'));
+ }
  function frameMouseBack(){
   controls.target.set(-.55,1.02,0);
   const distance=Math.max(2.9,4.55/camera.aspect);
@@ -64,10 +74,12 @@ export function createViewer(container,{onFeature,onReady,onError}){
   needsRender=true;
  }
  function resize(){const w=container.clientWidth,h=container.clientHeight;if(w<1||h<1)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();
-  if (model?.mouseAtlas?.study?.kind==='ear' && !container.closest('.atlas-model')) frameMouseBack();
+  if(mouseScene)mouseScene.frame();
+  else if (model?.mouseAtlas?.study?.kind==='ear' && !container.closest('.atlas-model')) frameMouseBack();
   else fitCamera();
   needsRender=true;}
  function drawNow(){
+  mouseScene?.align?.();
   anatomyScaleNote.hidden=!model?.anatomyRevision?.microscopy;
   container.dataset.poseTime=String(+time.toFixed(3));
   if(model?.musselFeeding||model?.oysterFeeding||model?.myaFeeding||model?.quahogFeeding){const tag=document.querySelector('.schematic-tag');if(tag)tag.textContent=motion==='filter'?'Schematic feeding cutaway · illustrative':'Original surface · same rig';}
@@ -84,10 +96,14 @@ export function createViewer(container,{onFeature,onReady,onError}){
  const observer=new ResizeObserver(resize);observer.observe(container);
  let down=null;
  canvas.addEventListener('pointerdown',e=>down=[e.clientX,e.clientY]);
- canvas.addEventListener('pointerup',e=>{if(!model||!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)return;const rect=canvas.getBoundingClientRect();pointer.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);raycaster.setFromCamera(pointer,camera);const hits=raycaster.intersectObject(model.root,true);if(model.mouseAtlas){const hit=hits.find(h=>h.object.visible&&h.object.material?.opacity>.15&&h.object.userData.structureId&&model.mouseAtlas.body.visible&&model.mouseAtlas.visible.has(h.object.userData.structureId)&&(model.mouseAtlas.parts.get(h.object.userData.structureId)===h.object||model.mouseAtlas.exterior.get(h.object.userData.structureId)?.visible));if(hit)container.dispatchEvent(new CustomEvent('mouse-pick',{detail:hit.object.userData.structureId}));return;}if(model.anatomyRevision){const index=pickAnatomy(model,hits);if(index!==null){changeAnatomy(model,{select:index}).catch(onError);}return;}if(hits.length){const p=model.root.worldToLocal(hits[0].point.clone());let ix=0,d=Infinity;model.features.forEach((f,i)=>{if(markers.children[i]?.dataset.modelVisibility==='not-modeled')return;const dist=f.distanceTo(p);if(dist<d){d=dist;ix=i;}});onFeature(ix);}});
+ canvas.addEventListener('pointerup',e=>{if(!model||!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)return;const rect=canvas.getBoundingClientRect();pointer.set((e.clientX-rect.left)/rect.width*2-1,-(e.clientY-rect.top)/rect.height*2+1);raycaster.setFromCamera(pointer,camera);const hits=raycaster.intersectObject(model.root,true);if(mouseScene)return;if(model.mouseAtlas){const hit=hits.find(h=>h.object.visible&&h.object.material?.opacity>.15&&h.object.userData.structureId&&model.mouseAtlas.body.visible&&model.mouseAtlas.visible.has(h.object.userData.structureId)&&(model.mouseAtlas.parts.get(h.object.userData.structureId)===h.object||model.mouseAtlas.exterior.get(h.object.userData.structureId)?.visible));if(hit)container.dispatchEvent(new CustomEvent('mouse-pick',{detail:hit.object.userData.structureId}));return;}if(model.anatomyRevision){const index=pickAnatomy(model,hits);if(index!==null){changeAnatomy(model,{select:index}).catch(onError);}return;}if(hits.length){const p=model.root.worldToLocal(hits[0].point.clone());let ix=0,d=Infinity;model.features.forEach((f,i)=>{if(markers.children[i]?.dataset.modelVisibility==='not-modeled')return;const dist=f.distanceTo(p);if(dist<d){d=dist;ix=i;}});onFeature(ix);}});
  function render(now){
-  const dt=Math.min((now-last)/1000,renderer.isSoftwareRenderer?((model?.belugaSurface||model?.narwhalReconstruction||model?.dolphinReconstruction||model?.herpSource||model?.cet16)?1:.3):.05);last=now;
+  const dt=Math.min((now-last)/1000,mouseScene?.maxStep??(renderer.isSoftwareRenderer?((model?.belugaSurface||model?.narwhalReconstruction||model?.dolphinReconstruction||model?.herpSource||model?.cet16)?1:.3):.05));last=now;
   if(!document.hidden){
+   if(mouseScene && !contextLost && mouseScene.active() && container.getBoundingClientRect().bottom>0 && container.getBoundingClientRect().top<innerHeight){
+    mouseScene.advance(dt);
+    needsRender=true;
+   }
    const finiteStudy=model?.movementStudy;
    const animated=!contextLost&&!paused&&!!model&&motion!=='observe'&&(!finiteStudy||time<finiteStudy.duration)&&(model.cet16?.version!=='0.6.75'||time<12)&&(!model.cetaceanRebuild676||!['dive','spindive'].includes(motion)||time<12)&&(!model.organismRevision||(motion==='spores'&&time<4))&&(!!finiteStudy||(model.textured?!!model.action||!['sit','rest','sleep'].includes(motion):!['sit','rest','sleep'].includes(motion)));
    if(animated){time=finiteStudy?Math.min(finiteStudy.duration,time+dt*speed):time+dt*speed;needsRender=true;}
@@ -95,13 +111,22 @@ export function createViewer(container,{onFeature,onReady,onError}){
    if(model&&(animated&&eligible||poseDirty)){if(model.textured)animateAsset(model,motion,time);else animateSpecimen(model,motion,time);poseDirty=false;needsRender=true;}
    if(animated&&finiteStudy&&time>=finiteStudy.duration){paused=true;poseDirty=true;container.dispatchEvent(new CustomEvent('study-ended',{detail:{time}}));}
    controls.update();
-   if(needsRender&&eligible)drawNow();
+   if(needsRender&&eligible){mouseScene?.paint?.();drawNow();}
   }
   frame=requestAnimationFrame(render);
  }
  resize();frame=requestAnimationFrame(render);onReady();
  return {
+  setMouseScene(factory){
+   endMouseScene();
+   if(!factory||!model?.mouseAtlas)return;
+   mouseScene=factory({model,container,camera,controls,invalidate(){needsRender=true;}});
+   mouseScene.frame();
+   needsRender=true;
+   return mouseScene;
+  },
   async setSpecies(s){
+   endMouseScene();
    const token=++generation;if(model){scene.remove(model.root);disposeObject(model.root);model=null;}
    time=0;highlight=-1;markers.replaceChildren();needsRender=true;
    container.dataset.species=s.id;container.dataset.specimen=s.activeSpecimen?.id||'primary';container.dataset.model='loading';container.dataset.motion='observe';container.dataset.ready='false';container.dataset.rendered='false';
@@ -133,6 +158,12 @@ export function createViewer(container,{onFeature,onReady,onError}){
    }catch(error){if(token!==generation)return;container.dataset.model='unavailable';container.dataset.ready='false';status.textContent='This 3D file could not load. Retry this species; its photograph and scientific record remain available.';status.hidden=false;onError(status.textContent);}
   },
   setMotion(v){
+   if(mouseScene){
+    endMouseScene(true);
+    const atlas=model.mouseAtlas;
+    atlas.visible=new Set(atlas.defaults);atlas.opacity=1;atlas.selected=null;
+    applyMouseVisibility(model);this.reset();
+   }
    if (model?.mouseAtlas?.study) {
     changeMouseStudy(model,null);
     container.dispatchEvent(new CustomEvent('mouse-study-end'));
@@ -164,6 +195,7 @@ export function createViewer(container,{onFeature,onReady,onError}){
   },
   async changeMouse(c){
    const current=model,a=current?.mouseAtlas;if(!a)return;
+   endMouseScene(!c.labView);
    if (a.study) {
     changeMouseStudy(current,null);
     container.dispatchEvent(new CustomEvent('mouse-study-end'));
@@ -274,7 +306,7 @@ export function createViewer(container,{onFeature,onReady,onError}){
   inspectHerpDetail(){if(!model?.herpSource)return;model.root.updateMatrixWorld(true);const point=model.headAnchor?.getWorldPosition(new THREE.Vector3())||model.features[0].clone().applyMatrix4(model.root.matrixWorld),distance=model.id==='ambystoma-mexicanum'?2.9:model.id==='chelonia-mydas'?2.5:3.5;if(model.id==='agalychnis-callidryas')point.x+=.35;controls.target.copy(point);camera.position.copy(point).add(new THREE.Vector3(.8,.3,1).normalize().multiplyScalar(distance*Math.max(1,.95/camera.aspect)));container.dataset.cameraView='surface-detail';controls.update();needsRender=true;drawNow();},
   inspectMammalHead(){if(!['osphranter-rufus','pan-troglodytes'].includes(model?.id))return;const bone=model.surfaceRig?.rigs[0]?.bones[3];if(!bone)return;model.root.updateMatrixWorld(true);const point=bone.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(model.id==='pan-troglodytes'?.07:-.20,model.id==='pan-troglodytes'?-.20:.15,0));controls.target.copy(point);camera.position.copy(point).add(new THREE.Vector3(1.05,.20,1.35));container.dataset.cameraView='head-detail';container.dataset.anatomyFocus='';controls.update();needsRender=true;drawNow();},
   zoom(factor){if(!Number.isFinite(factor)||factor<=0)return;const delta=camera.position.clone().sub(controls.target),distance=THREE.MathUtils.clamp(delta.length()*factor,controls.minDistance,controls.maxDistance);camera.position.copy(controls.target).add(delta.normalize().multiplyScalar(distance));controls.update();needsRender=true;},
-  reset(){if(model?.anatomyRevision?.preset==='neuron'){this.focusAnatomy(model.anatomyRevision.selected).catch(onError);return;}camera.near=.1;camera.far=100;camera.updateProjectionMatrix();controls.minDistance=.3;if(model?.anatomyRevision)model.anatomyRevision.microscopy=false;container.dataset.anatomyUnderside='false';pedestal.visible=!(model?.root.userData.aquaticStudy||model?.root.userData.hideStudioGround);grid.visible=!(model?.root.userData.aquaticStudy||model?.root.userData.hideStudioGround);controls.maxPolarAngle=Math.PI*.49;container.dataset.cameraView='oblique';container.dataset.anatomyFocus='';const high=model?.id==='giraffa-camelopardalis'||model?.kind==='tree',owl=model?.id==='tyto-alba';controls.target.set(0,high?1.75:1.35,0);camera.position.set(owl?6:high?5.8:model?.natural?3.5:4.8,high?3.9:3.3,owl?2:high?7.5:model?.natural?6:6.2);if(model?.anatomyRevision)camera.position.set(6,2.7,2.8);if(model?.mouseAtlas)camera.position.set(-1.85,2.45,7);if(model?.birdRevision?.eagle)camera.position.set(6,4.8,3.5);if(model?.birdRevision&&!model.birdRevision.eagle)camera.position.set(-3.5,3.0,6);if(model?.id==='gloydius-blomhoffii')camera.position.set(1.8,7.2,4);if(model?.id==='delphinapterus-leucas')camera.position.set(2.7,3.5,6.5);if(['0.6.80','0.6.81'].includes(model?.asset?.cetaceanSourceVersion))camera.position.set(1.25,2.05,6.5);controls.update();fitCamera();needsRender=true;},
+  reset(){if(mouseScene){mouseScene.frame();needsRender=true;return;}if(model?.anatomyRevision?.preset==='neuron'){this.focusAnatomy(model.anatomyRevision.selected).catch(onError);return;}camera.near=.1;camera.far=100;camera.updateProjectionMatrix();controls.minDistance=.3;if(model?.anatomyRevision)model.anatomyRevision.microscopy=false;container.dataset.anatomyUnderside='false';pedestal.visible=!(model?.root.userData.aquaticStudy||model?.root.userData.hideStudioGround);grid.visible=!(model?.root.userData.aquaticStudy||model?.root.userData.hideStudioGround);controls.maxPolarAngle=Math.PI*.49;container.dataset.cameraView='oblique';container.dataset.anatomyFocus='';const high=model?.id==='giraffa-camelopardalis'||model?.kind==='tree',owl=model?.id==='tyto-alba';controls.target.set(0,high?1.75:1.35,0);camera.position.set(owl?6:high?5.8:model?.natural?3.5:4.8,high?3.9:3.3,owl?2:high?7.5:model?.natural?6:6.2);if(model?.anatomyRevision)camera.position.set(6,2.7,2.8);if(model?.mouseAtlas)camera.position.set(-1.85,2.45,7);if(model?.birdRevision?.eagle)camera.position.set(6,4.8,3.5);if(model?.birdRevision&&!model.birdRevision.eagle)camera.position.set(-3.5,3.0,6);if(model?.id==='gloydius-blomhoffii')camera.position.set(1.8,7.2,4);if(model?.id==='delphinapterus-leucas')camera.position.set(2.7,3.5,6.5);if(['0.6.80','0.6.81'].includes(model?.asset?.cetaceanSourceVersion))camera.position.set(1.25,2.05,6.5);controls.update();fitCamera();needsRender=true;},
   viewDirection(){return camera.position.clone().sub(controls.target).normalize().toArray();},
   fitViewDirection(direction){
    if(!model)return;
@@ -292,7 +324,7 @@ export function createViewer(container,{onFeature,onReady,onError}){
     clone.userData={species:source.id,pose:snapshotMotion,poseTime:snapshotTime,development:source.root.userData.development?structuredClone(source.root.userData.development):undefined,timeUnit:'authored playback seconds; uncalibrated',sourceSha256:source.asset?.sourceSha256||source.asset?.sha256,deliveredSha256:source.asset?.sha256,viewerVersion:archive.version,fidelity:source.textured?(source.asset?.surfaceType==='authored materials'?'artist reconstruction with authored materials':'textured artist reconstruction'):'reference-guided educational reconstruction',license:source.textured?(source.asset.derivativeLicense||source.asset.license):'MIT',author:source.asset?.author||'PhenoVoxel Archive contributors',source:source.asset?.source,changes:source.asset?.changes,viewerRig:source.asset?.viewerRig||source.viewerRig,surfaceLandmarks:source.surfaceLandmarks,referencePhotograph:root.userData.reconstruction?.reference,geometry:root.userData.reconstruction?.geometry,animationValidated:false};if(source.anatomyRevision)Object.assign(clone.userData,anatomyExportMetadata(source));const {GLTFExporter}=await import('three/addons/exporters/GLTFExporter.js');return await new GLTFExporter().parseAsync(clone,{binary:true});
    }finally{geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());const count=(exportPins.get(root)||1)-1;exportPins.set(root,count);if(!count&&deferredDisposals.delete(root))disposeObject(root);}
   },
-  dispose(){if(disposed)return;disposed=true;generation++;cancelAnimationFrame(frame);observer.disconnect();controls.dispose();if(model)disposeObject(model.root);disposeObject(pedestal);grid.geometry.dispose();grid.material.dispose();belugaEnvironment?.dispose();renderer.dispose();renderer.forceContextLoss();}
+  dispose(){if(disposed)return;endMouseScene();disposed=true;generation++;cancelAnimationFrame(frame);observer.disconnect();controls.dispose();if(model)disposeObject(model.root);disposeObject(pedestal);grid.geometry.dispose();grid.material.dispose();belugaEnvironment?.dispose();renderer.dispose();renderer.forceContextLoss();}
  };
 }
 

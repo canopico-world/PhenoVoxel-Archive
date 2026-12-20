@@ -1,3 +1,4 @@
+import {instrument} from './mouse-measures.js';
 import {investigations,calculate} from './mouse-investigations.js';
 const num = i=>String(i+1).padStart(2,'0');
 const repeat=(n,draw)=>Array.from({length:n},(_,i)=>draw(i)).join('');
@@ -49,7 +50,7 @@ export function mountInvestigations({panel,viewer,refresh,focusLab,activeTab,mot
       </select>
       <button aria-label="Next experiment" data-page-shift="1">›</button>
     </div>
-    <div class="ml-context"><button data-locate></button><button data-magnify hidden>Close-up</button><button data-demonstrate hidden></button><span data-number></span></div>
+    <div class="ml-context"><button data-locate></button><button data-magnify hidden>Close-up</button><button data-demonstrate hidden></button><button data-rhythm hidden>Pause</button><span data-number></span></div>
     <div class="ml-focus" role="status"></div>
     <h3></h3>
     <div class="mouse-row" data-options role="group" aria-label="Select comparison"></div>
@@ -58,11 +59,13 @@ export function mountInvestigations({panel,viewer,refresh,focusLab,activeTab,mot
       <span data-value></span><div data-plot></div>
       <div data-readout role="status"></div>
     </div>
+    <p data-reading class="mouse-limit"></p>
     <h4>What researchers observed</h4><p data-evidence></p>
     <p class="mouse-limit" data-caution></p>
     <div class="ml-links"><a target="_blank" rel="noopener" data-paper-link></a><button data-reset-lab>Reset</button></div>`;
   const $=s=>panel.querySelector(s);
   const locate=$('[data-locate]'), picker=$('[data-picker]'), extra=$('[data-demonstrate]');
+  let scene=null;
   let position=0,selected=0,request=0,shown=false,demonstrating=false,zoomed=false;
   function render(){
     const s=investigations[position];
@@ -71,10 +74,21 @@ export function mountInvestigations({panel,viewer,refresh,focusLab,activeTab,mot
     $('[data-readout]').textContent=result.detail;
     $('[data-plot]').innerHTML=plot(result);
     panel.querySelectorAll('[data-option]').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===selected)));
+    if(scene){
+      const data=scene.set(selected,Number($('input')?.value),result);
+      const pause=$('[data-rhythm]');
+      pause.hidden=!data.hz;
+      pause.textContent=scene.paused?'Play':'Pause';
+      $('[data-reading]').textContent=data.note;
+    }
     if(s.scale)$('output').textContent=$('input').value+' '+s.scale[5];
   }
   function clear(){
     request++;
+    if(scene)viewer.setMouseScene(null);
+    scene=null;
+    $('[data-rhythm]').hidden=true;
+    $('[data-reading]').textContent='';
     locate.disabled=false;
     shown=false;
     zoomed=false;
@@ -84,7 +98,7 @@ export function mountInvestigations({panel,viewer,refresh,focusLab,activeTab,mot
   function resetModel(){
     if(demonstrating)motion('observe');
     if(shown||demonstrating) {
-      viewer.changeMouse({overview:true});
+      viewer.changeMouse({overview:true,labView:true});
       refresh();
     }
     clear();
@@ -95,7 +109,7 @@ export function mountInvestigations({panel,viewer,refresh,focusLab,activeTab,mot
     locate.setAttribute('aria-pressed',String(shown));
     $('[data-magnify]').hidden=!shown||s.id==='lifespan';
     $('[data-magnify]').textContent=zoomed?'In body':'Close-up';
-    extra.hidden=shown||!['wheel','escape','cortex','strength'].includes(s.id);
+    extra.hidden=shown||locate.disabled||!['wheel','escape','cortex','strength'].includes(s.id);
     extra.textContent=demonstrating?'Stop motion':s.id==='escape'?'Show bound':'Show gait';
   }
   function choose(i){
@@ -116,6 +130,7 @@ export function mountInvestigations({panel,viewer,refresh,focusLab,activeTab,mot
     $('[data-paper-link]').textContent=s.source+' ↗';
     $('[data-paper-link]').href=s.url;
     render();
+    showInstrument();
   }
   function navigate(i){
     choose(i);
@@ -139,24 +154,31 @@ export function mountInvestigations({panel,viewer,refresh,focusLab,activeTab,mot
   };
   function locateParts(s){
     const only=[...new Set(['living:skin','living:tail',...s.ids])];
-    return viewer.changeMouse({only,opacity:s.id==='lifespan'?.65:.15,selected:s.ids[0]});
+    return viewer.changeMouse({labView:true,only,opacity:s.id==='lifespan'?.65:.13,selected:null});
   }
+  function attach(s){
+    scene=viewer.setMouseScene(context=>instrument(context,s,zoomed));
+    render();
+  }
+  $('[data-rhythm]').onclick=e=>{if(scene)e.currentTarget.textContent=scene.pause()?'Play':'Pause';};
   $('[data-magnify]').onclick=()=>{
     const s=investigations[position];
     zoomed=!zoomed;
-    if(zoomed)viewer.changeMouse({only:s.ids,opacity:1,selected:null,focus:s.ids[0]});
+    if(zoomed)viewer.changeMouse({labView:true,only:s.ids,opacity:1,selected:null});
     else locateParts(s);
+    attach(s);
     refresh();
     updateLabels();
     focusLab();
   };
-  locate.onclick=async()=>{
+  locate.onclick=()=>showInstrument(true);
+  async function showInstrument(scroll=false){
     if(shown){resetModel();updateLabels();return;}
     resetModel();
     updateLabels();
     const s=investigations[position],token=request;
     const valid=()=>token===request && activeTab()==='explore' && panel.isConnected;
-    locate.disabled=true;
+    locate.disabled=true;updateLabels();
     $('.ml-focus').textContent='Opening the anatomy atlas…';
     try {
       if(!await viewer.openMouseInterior() || !valid())return;
@@ -166,14 +188,15 @@ export function mountInvestigations({panel,viewer,refresh,focusLab,activeTab,mot
       await locateParts(s);
       if(!valid())return;
       shown=true;
+      attach(s);
       refresh();
       updateLabels();
-      $('.ml-focus').textContent=s.organ+' · '+grades.map(g=>({source:'atlas source',traced:'traced anatomy',simulated:'simulated anatomy'})[g]).join(' / ')+'. For orientation only.';
-      focusLab();
+      $('.ml-focus').textContent=(scene&&['torpor','recovery'].includes(s.id)?'Rate model · ¼ speed · ':'Data overlay · ')+s.organ+' · '+grades.map(g=>({source:'atlas source',traced:'traced anatomy',simulated:'simulated anatomy'})[g]).join(' / ')+'. For orientation only.';
+      if(scroll)focusLab();
     } catch {
       if(valid())$('.ml-focus').textContent='Atlas unavailable. Tap again to retry. You can still use the comparison below.';
-    } finally {if(valid())locate.disabled=false;}
-  };
+    } finally {if(valid()){locate.disabled=false;updateLabels();}}
+  }
   return {choose, clear};
 }
 
