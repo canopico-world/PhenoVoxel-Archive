@@ -1,10 +1,15 @@
 // Spatial coordinates in nominal mm. A bout generator, not an inferred
 // transition matrix. Use a fixed simulation step so a saved seed is replayable.
+import {signal} from './mouse-cage-study.js';
 export const acts={
   walk:['Explore','#8ad3be'], search:['Seek food','#e8c482'],
   sniff:['Sniff & scan','#a4cee5'], sit:['Sit','#b2add8'], rear:['Rear up','#f09771'],
   groom:['Wash face','#e4a7c7'], feed:['Handle food','#f7dc92'], sleep:['Sleep posture','#7791ba']
 };
+export const studyActs={still:['Quiet stance','#95ddda'],quiet:['Torpor posture','#93b4ec'],wheel:['Wheel replay','#e8c482'],
+  support:['Four-paw support','#c6917c'],choose:['Forepaw choice','#9ecff1'],loom:['Looming cue','#a0c7c3'],retreat:['Escape','#eaab74'],
+  stay:['No escape','#a1b2d4'],odor:['Odor sample','#b797ea'],look:['Look up','#f2cb95']};
+export const allActs={...acts,...studyActs};
 export const nest=[-88,-43], feeder=[132,36], step=1/60;
 export function rng(seed){
   let s=seed>>>0;
@@ -32,7 +37,7 @@ export function createTrack(seed=319){
     const rotation=angle(heading-s.yaw);
     if(Math.abs(rotation)>.015)queue.push({what,yaw:s.yaw,rotation,duration:.24+Math.abs(rotation)*.31});
     if(dist>.1){
-      const speed=dist>85?100+random()*32:58+random()*20;
+      const speed=what==='retreat'?310:dist>85?100+random()*32:58+random()*20;
       queue.push({what,dist,to,duration:1.25*dist/speed+.15});
     }
     if(endYaw!=null){
@@ -41,6 +46,28 @@ export function createTrack(seed=319){
     }
   }
   function next(){
+    const hold=(what,duration=Infinity)=>queue.push({what,duration});
+    const mode=s.study?.mode;
+    if(mode&&mode!=='roam'&&!queue.length){
+      if(mode==='nest'){
+        travel(point(...nest),'walk',-.18);hold('sleep');
+      }else if(mode==='awake'){
+        if(s.act==='walk')hold('sniff',2.2);
+        else travel(waypoint());
+      }else if(mode==='loom'){
+        // Reposition for the next trial by walking instead of teleporting.
+        travel(point(42,8),'walk',0);
+        hold('loom',1.45);
+        queue.push({response:true});
+      }else hold(mode);
+    }
+    if(queue[0]?.response){
+      queue.shift();
+      if(signal(s.study,0,s.seed,s.trial).outcome){
+        travel(point(...nest),'retreat');
+        hold('still');
+      }else hold('stay');
+    }
     if(demand){queue.length=0;plan.length=0;}
     if(!queue.length){
       if(!demand&&!plan.length){
@@ -67,13 +94,17 @@ export function createTrack(seed=319){
     s.events.push({time:s.clock,what:s.act,x:s.x,z:s.z,part:segment.to?'travel':segment.rotation?'pivot':'pose'});
     if(s.events.length>600)s.events.shift();
   }
+  function measure(){
+    if(!s.study){s.signal=null;return;}
+    s.signal=signal(s.study,s.clock-s.started,s.seed,s.trial);
+  }
   function evolve(){
     if(phaseTime>=segment.duration)next();
     const seg=segment;
     phaseTime=Math.min(phaseTime+step,seg.duration);
     const u=phaseTime/seg.duration;
     s.clock=++s.tick*step;s.elapsed=phaseTime;s.speed=0;s.turn=0;
-    s.totals[s.act]+=step;
+    s.totals[s.act]=(s.totals[s.act]||0)+step;
     s.weight=ease(Math.min(1,phaseTime/.6,(seg.duration-phaseTime)/.6));
     if(seg.to){
       // Trapezoidal speed with a soft launch and brake. Travel sets paw phase.
@@ -91,8 +122,13 @@ export function createTrack(seed=319){
       s.turn=(s.yaw-last)/step;
       s.phase=(s.phase+Math.abs(s.yaw-last)*1.8)%1;
     }
+    measure();
     if(s.tick%6===0){
-      s.samples.push([s.clock,s.act,s.x,s.z,s.yaw,s.speed,s.phase]);
+      const c=s.study;
+      const row=[s.clock,s.act,s.x,s.z,s.yaw,s.speed,s.phase];
+      if(c)row.push(c.id,c.index,c.x??'',c.id==='wheel'?c.day:'',s.trial,s.clock-s.started,
+        c.hz??'',s.signal.sweep,['loom','choose'].includes(c.mode)?s.signal.draw:'');
+      s.samples.push(row);
       if(s.samples.length>6000)s.samples.splice(0,100);
     }
   }
@@ -101,11 +137,23 @@ export function createTrack(seed=319){
   else travel(waypoint());
   plan=['sniff','groom','rear','feed','sit','walk','sleep'];
   next();
-  return {s,advance(dt){
+  return {s,link(c,trial=0){
+    const old=s.study,roaming=(!old||old.mode==='roam')&&(!c||c.mode==='roam');
+    const same=old&&c&&old.id===c.id&&old.mode===c.mode&&trial===s.trial;
+    s.study=c;s.trial=trial;
+    if(!same||c?.mode==='loom')s.started=s.clock;
+    if(!roaming&&(!same||c.mode==='loom')){
+      queue=[];plan=[];demand=null;
+      s.weight=0;s.turn=0;s.speed=0;
+      next();
+    }
+    measure();
+  },advance(dt){
     residual+=dt;
     while(residual+1e-10>=step){evolve();residual-=step;}
   },request(act){
     if(!['walk',...Object.keys(lengths)].includes(act))throw RangeError('Unknown cage action');
+    if(s.study&&s.study.mode!=='roam')return;
     demand=act;
     // Finish the current step or shorten the exit from a stationary pose.
     if(!segment.to&&!segment.rotation)segment.duration=s.duration=Math.min(segment.duration,phaseTime+.6);

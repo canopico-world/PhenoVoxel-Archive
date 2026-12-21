@@ -2,7 +2,7 @@ import {instrument} from './mouse-measures.js';
 import {investigations,calculate} from './mouse-investigations.js';
 const num = i=>String(i+1).padStart(2,'0');
 const repeat=(n,draw)=>Array.from({length:n},(_,i)=>draw(i)).join('');
-function plot(result) {
+export function plot(result) {
   const {rows,max,active,cycles,beats,escapes,total,height,width,slices,contrast,marker,error}=result;
   if(rows){
     const patch = contrast==null ? '' : `<div class="ml-patch"><i style="background:hsl(0 0% ${50*(1-contrast/100)}%)"></i><small>Gray illustration</small></div>`;
@@ -41,7 +41,7 @@ function plot(result) {
   return `<svg viewBox="0 0 300 80" aria-hidden="true">${graphic}</svg><small>${caption}</small>`;
 }
 
-export function mountInvestigations({panel,viewer,refresh,focusLab,activeTab,motion}) {
+export function mountInvestigations({panel,viewer,refresh,focusLab,activeTab,motion,inCage}) {
   panel.innerHTML=`
     <div class="ml-choose">
       <button aria-label="Previous experiment" data-page-shift="-1">‹</button>
@@ -50,7 +50,7 @@ export function mountInvestigations({panel,viewer,refresh,focusLab,activeTab,mot
       </select>
       <button aria-label="Next experiment" data-page-shift="1">›</button>
     </div>
-    <div class="ml-context"><button data-locate></button><button data-magnify hidden>Close-up</button><button data-demonstrate hidden></button><button data-rhythm hidden>Pause</button><span data-number></span></div>
+    <div class="ml-context"><button data-in-cage>Watch in cage</button><button data-locate></button><button data-magnify hidden>Close-up</button><button data-demonstrate hidden></button><button data-rhythm hidden>Pause</button><span data-number></span></div>
     <div class="ml-focus" role="status"></div>
     <h3></h3>
     <div class="mouse-row" data-options role="group" aria-label="Select comparison"></div>
@@ -136,6 +136,7 @@ export function mountInvestigations({panel,viewer,refresh,focusLab,activeTab,mot
     choose(i);
     focusLab();
   }
+  $('[data-in-cage]').onclick=()=>inCage({id:picker.value,index:selected,x:$('input')?.value});
   picker.onchange=()=>navigate(investigations.findIndex(s=>s.id===picker.value));
   panel.querySelectorAll('[data-page-shift]').forEach(b=>b.onclick=()=>navigate(position+Number(b.dataset.pageShift)));
   $('[data-options]').onclick=e=>{

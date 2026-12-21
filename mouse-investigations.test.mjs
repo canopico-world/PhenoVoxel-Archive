@@ -163,3 +163,78 @@ test('the coat, both paws, eyes, nose and whisker roots stay registered and rest
   for(const [i,m] of [skin,paw,tail].entries())assert.deepEqual(copy[i],m.geometry.attributes.position.array);
   assert.ok(shafts.length===42&&shafts.every(m=>m.rotation.z===0));
 });
+
+import {setting,signal,trialDraw} from './mouse-cage-study.js';
+test('all twelve live comparisons keep the atlas, position and timeline registered across settings',()=>{
+  const track=createTrack(),s=track.s;
+  const ids=new Set(atlas.structures.map(m=>m.id));
+  for(const study of investigations)for(const i of study.options.keys()){
+    for(const x of study.scale?study.scale.slice(1,3):[undefined]){
+      const c=setting(study.id,i,x),here=[s.x,s.z,s.clock];
+      assert.ok(c.ids.every(id=>ids.has(id)));
+      assert.ok(c.fraction>=0 && c.fraction<=1,c.id);
+      track.link(c);
+      assert.deepEqual([s.x,s.z,s.clock],here);
+      for(let n=0;n<300;n++){
+        const a=s.x,b=s.z;
+        track.advance(step);
+        assert.ok(Math.hypot(s.x-a,s.z-b)<5.3);
+        assert.ok(s.signal.sweep>=0 && s.signal.sweep<=1 && Number.isFinite(s.weight));
+        if(n%6===0)assert.ok(posture(s).head.elements.every(Number.isFinite));
+      }
+      const row=s.samples.at(-1);
+      assert.equal(row.length,16);
+      assert.deepEqual(row.slice(7,10),[study.id,i,x??'']);
+      assert.ok(Number.isFinite(row[14]));
+    }
+  }
+  track.link(null);track.advance(1);assert.equal(s.signal,null);assert.equal(s.samples.at(-1).length,7);
+});
+test('breath and heart rates set cycle timing, observing for longer does not set faster rates',()=>{
+  for(const [id,i,hz] of [['recovery',0,2],['recovery',2,4],['torpor',0,607/60],['torpor',1,158/60]]){
+    const a=setting(id,i,1),b=setting(id,i,6);
+    assert.equal(a.hz,hz);assert.equal(b.hz,hz);
+    assert.equal(signal(a,.5/hz,4,0).pulse,1);assert.equal(signal(b,1/hz,4,0).pulse,0);
+  }
+});
+test('the same escape draw compares observed fractions, reaching the shelter only on escape',()=>{
+  const track=createTrack(),s=track.s;
+  for(const i of [0,1,0]){
+    track.link(setting('escape',i));
+    track.advance(10);
+    assert.equal(s.signal.draw,trialDraw(319,0));
+    assert.equal(s.signal.outcome,!i);
+    assert.equal(s.act,i?'stay':'still');
+    assert.ok(Math.hypot(s.x-(i?42:nest[0]),s.z-(i?8:nest[1]))<.01);
+    assert.equal(s.samples.at(-1)[15],s.signal.draw);
+  }
+  for(const i of [0,1]){
+    const c=setting('escape',i);
+    const rate=Array.from({length:10000},(_,n)=>Number(signal(c,0,319,n).outcome)).reduce((x,y)=>x+y)/10000;
+    assert.ok(Math.abs(rate-c.fraction)<.01);
+  }
+});
+test('same trial and different sample sizes preserve choice, day controls scale the wheel',()=>{
+  const a=signal(setting('choice',1,10),1.2,319,1),b=signal(setting('choice',1,200),1.2,319,1);
+  assert.deepEqual(a,b);assert.equal(a.turn,a.outcome?a.sign:-a.sign);
+  assert.notEqual(a.draw,trialDraw(319,2));
+  for(const i of [0,1])for(const d of [0,1]){
+    const c=setting('wheel',i,null,d);
+    assert.equal(signal(c,8,1,0).turns,c.result.rows[d].value);
+  }
+});
+test('cohort, crop and ABR do not drive behavior. Sleep shares a rest pose and waking resumes motion',()=>{
+  const a=createTrack(),b=createTrack();
+  for(const id of ['lifespan','cortex','hearing']){
+    a.link(setting(id,1));a.advance(17);b.advance(17);
+    assert.deepEqual(a.s.events,b.s.events);
+    assert.deepEqual(a.s.samples.map(r=>r.slice(0,7)),b.s.samples);
+  }
+  for(const i of [0,1]){
+    a.link(setting('sleep',i));a.advance(10);
+    assert.equal(a.s.act,'sleep');assert.equal(posture(a.s).sleep,1);
+    assert.ok(Math.hypot(a.s.x-nest[0],a.s.z-nest[1])<.01);
+  }
+  const d=a.s.distance;
+  a.link(setting('sleep',2));a.advance(10);assert.ok(a.s.distance>d);
+});

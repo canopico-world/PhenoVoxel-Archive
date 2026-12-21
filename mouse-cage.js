@@ -1,5 +1,7 @@
 import * as T from 'three';
-import {acts,nest,feeder,createTrack,rng} from './mouse-cage-path.js';
+import {linkedHTML,evidenceHTML,linkedPanel} from './mouse-cage-panel.js';
+import {liveOverlay} from './mouse-cage-overlay.js';
+import {allActs as acts,nest,feeder,createTrack,rng} from './mouse-cage-path.js';
 import {bindCageRig} from './mouse-cage-rig.js';
 
 function habitat(){
@@ -59,29 +61,92 @@ function habitat(){
   held.rotation.x=Math.PI/2;
   const trail=new T.Line(new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(new Float32Array(180*3),3)),new T.LineBasicMaterial({color:0x065963}));
   trail.frustumCulled=false;trail.visible=false;cage.add(trail);
-  return {cage,actor,held,trail,shadow};
+  return {cage,actor,held,trail,shadow,floor,chips};
 }
 const pad=n=>String(n).padStart(2,'0');
 const stamp=t=>pad(Math.floor(t/60))+':'+pad(Math.floor(t%60));
-export function cageView({model,container,camera,controls,invalidate},panel){
+export function cageView({model,container,camera,controls,invalidate},panel,initial){
   const q=s=>panel.querySelector(s);
   const a=model.mouseAtlas,body=a.body;
-  const {cage,actor,held,trail,shadow}=habitat();
+  const {cage,actor,held,trail,shadow,floor,chips}=habitat();
   const rig=bindCageRig(a),saved=body.position.clone(),scale=body.scale.clone();
   const priorAuto=controls.autoRotate;
   model.root.add(cage);actor.add(body);
   body.position.set(-50,7.2,-18.5);body.scale.setScalar(1000);
   const hud=document.createElement('div');hud.className='ml-caption';container.append(hud);
   const lastTarget=new T.Vector3();
+  const label=document.createElement('div');
+  label.className='mc-hud';label.hidden=true;container.append(label);
+  let active=null,detail=false,inside=true,overlay=null,revision=0,disposed=false;
+  const grading=new Map(a.structures.map(p=>[p.id,p.evidence]));
+  const setOverlay=()=>{
+    if(!active||!a.interiorReady||disposed)return;
+    overlay?.dispose();
+    overlay=liveOverlay(a,actor,camera,active,[floor,chips]);
+    overlay.xray(inside);
+    dirty=true;invalidate();
+  };
+  function change(c,trial,reset){
+    const switched=c?.id!==active?.id;
+    const token=++revision;
+    active=c;track.link(c,trial);
+    label.hidden=!c;
+    if(!c||switched)delete label.dataset.study;
+    q('[data-next-act]').hidden=!!c&&c.mode!=='roam';
+    panel.classList.toggle('mc-live',!!c);
+    if(reset||switched){
+      follow=!!c;detail=false;inside=true;
+      q('[data-follow]').textContent=follow?'Full cage':'Follow';
+      overlay?.dispose();overlay=null;
+      if(c?.id==='torpor'||c?.id==='recovery')speed=.25;
+      else speed=1;
+      q('[data-rate]').value=String(speed).replace(/^0\./,'.');
+    }
+    if(c){
+      const grade={source:'Atlas source',traced:'Traced anatomy',simulated:'Illustrative anatomy'};
+      q('[data-cage-grade]').textContent=[...new Set(c.ids.map(id=>grade[grading.get(id)]))].join(' / ')||'Cohort comparison';
+      label.textContent=c.organ+' · '+c.label;
+      if(!overlay){
+        if(a.interiorReady)setOverlay();
+        else{
+          label.textContent='Loading anatomy…';
+          a.openInterior().then(()=>{
+            if(!disposed&&token===revision){
+              label.textContent=c.organ+' · '+c.label;
+              setOverlay();paint();frame();
+            }
+          }).catch(()=>{
+            if(!disposed&&token===revision)label.textContent='Anatomy unavailable · reselect to retry';
+          });
+        }
+      }
+    }
+    reported=-1;dirty=true;paint();
+    if(reset||switched)frame();
+    invalidate();return track.s;
+  }
+  const linked=linkedPanel(panel,{change,
+    onInside(show){
+      const wasDetail=detail;detail=false;inside=show;overlay?.xray(show);dirty=true;
+      if(wasDetail)frame();invalidate();
+    },
+    onDetail(on){
+      inside=true;detail=on;follow=true;
+      q('[data-follow]').textContent='Full cage';
+      overlay?.xray(true);dirty=true;paint();frame();
+    }});
   let track=createTrack(319),paused=matchMedia('(prefers-reduced-motion: reduce)').matches;
   let follow=false,dirty=true,reported=-1,speed=1;
-  const where=()=>new T.Vector3(track.s.x*.019,.54,track.s.z*.019);
+  const where=()=>detail&&overlay?overlay.anchor():new T.Vector3(track.s.x*.019,active?.id==='wheel'?1.33:.54,track.s.z*.019);
   function frame(){
     controls.autoRotate=false;
-    controls.minDistance=.65;controls.maxDistance=24;
+    controls.minDistance=detail?.14:.65;controls.maxDistance=24;
+    camera.near=detail?.002:.04;camera.updateProjectionMatrix();
     const origin=follow?where():new T.Vector3(0,.42,0);
-    const distance=follow?Math.max(3.35,4.8/camera.aspect):Math.max(9.25,12.5/camera.aspect);
-    const dir=follow?new T.Vector3(-.14,.32,1):new T.Vector3(-.17,1.37,1);
+    const zoom=active?.id==='wheel'?5.75:3.35;
+    const distance=detail&&overlay?Math.max(.85,overlay.size*.019*2.65)*Math.max(1,1/camera.aspect):
+      follow?Math.max(zoom,4.8/camera.aspect):Math.max(9.25,12.5/camera.aspect);
+    const dir=follow&&active?.id==='cortex'?new T.Vector3(-.03,1,.27):follow?new T.Vector3(-.14,.32,1):new T.Vector3(-.17,1.37,1);
     controls.target.copy(origin);lastTarget.copy(origin);
     camera.position.copy(origin).addScaledVector(dir.normalize(),distance);controls.update();invalidate();
   }
@@ -91,7 +156,11 @@ export function cageView({model,container,camera,controls,invalidate},panel){
   }
   function report(s){
     q('[data-travel]').textContent=stamp(s.clock)+' · '+Math.round(s.distance)+' mm';
-    for(const [act,t] of Object.entries(s.totals))q('[data-seconds='+act+']').textContent=t.toFixed(1);
+    for(const act of Object.keys(acts)){
+      const t=s.totals[act]||0;
+      const cell=q('[data-seconds='+act+']');
+      cell.textContent=t.toFixed(1);cell.closest('tr').hidden=t===0;
+    }
     const events=s.events.filter((e,i)=>i===s.events.length-1||s.events[i+1].time>s.clock-60);
     const bars=events.map((e,i)=>{
       const w=(events[i+1]?.time??s.clock)-Math.max(0,s.clock-60,e.time);
@@ -111,6 +180,13 @@ export function cageView({model,container,camera,controls,invalidate},panel){
     const s=track.s;
     actor.position.set(s.x,0,s.z);actor.rotation.y=s.yaw;
     const pose=rig.update(s);
+    if(overlay){
+      overlay.update(s,pose);
+      label.dataset.study=active.id;
+      label.dataset.pulse=s.signal.pulse.toFixed(4);
+      label.dataset.fraction=s.signal.sweep.toFixed(4);
+      label.dataset.parts=String(active.ids.length);
+    }
     held.visible=s.act==='feed';
     if(held.visible){
       const tip=new T.Vector3(.019,.008,.0075).applyMatrix4(pose.head);
@@ -133,31 +209,40 @@ export function cageView({model,container,camera,controls,invalidate},panel){
     track.request(e.target.value);e.target.value='';setPause(false);
   };
   q('[data-follow]').onclick=e=>{
-    follow=!follow;e.currentTarget.textContent=follow?'Full cage':'Follow';frame();
+    detail=false;linked.view(inside,false);follow=!follow;e.currentTarget.textContent=follow?'Full cage':'Follow';frame();
   };
   q('[data-path]').onclick=e=>{
     trail.visible=!trail.visible;
     e.currentTarget.setAttribute('aria-pressed',String(trail.visible));reported=-1;dirty=true;invalidate();
   };
   q('[data-rate]').onchange=e=>speed=Number(e.target.value);
-  q('[data-again]').onclick=()=>{track=createTrack(track.s.seed);reported=-1;frame();setPause(false);};
+  function restart(seed){
+    track=createTrack(seed);
+    if(active)track.link(active,0);
+    linked.restart(track.s);reported=-1;
+    setPause(false);paint();frame();
+  }
+  q('[data-again]').onclick=()=>restart(track.s.seed);
   q('[data-new]').onclick=()=>{
-    track=createTrack(Math.floor(Math.random()*900000)+100);
-    q('[data-seed]').textContent=track.s.seed;reported=-1;frame();setPause(false);
+    restart(Math.floor(Math.random()*900000)+100);
+    q('[data-seed]').textContent=track.s.seed;
   };
   q('[data-log]').onclick=()=>{
-    const s=track.s,records=s.samples.map(row=>[s.seed,...row.map(v=>typeof v==='number'?v.toFixed(4):v)].join(','));
-    const file=new Blob(['simulation_seed,model_seconds,behavior,x_mm,z_mm,heading_rad_from_negative_x,speed_mm_s,gait_phase\n'+records.join('\n')],{type:'text/csv'});
+    const s=track.s,records=s.samples.map(row=>[s.seed,...row.concat(Array(16-row.length).fill('')).map(v=>typeof v==='number'&&!Number.isInteger(v)?v.toFixed(4):v)].join(','));
+    const file=new Blob(['simulation_seed,model_seconds,behavior,x_mm,z_mm,heading_rad_from_negative_x,speed_mm_s,gait_phase,study,condition_index,slider,day_index,trial_index,study_time_s,rate_hz,display_fraction,simulated_draw\n'+records.join('\n')],{type:'text/csv'});
     const anchor=document.createElement('a');
     anchor.download='phenovoxel-simulation-'+s.seed+'.csv';anchor.href=URL.createObjectURL(file);anchor.click();
     setTimeout(()=>URL.revokeObjectURL(anchor.href),30000);
   };
   q('[data-seed]').textContent=track.s.seed;
   q('[data-follow]').textContent='Follow';q('[data-rate]').value='1';
+  q('[data-next-act]').value='';
   q('[data-path]').setAttribute('aria-pressed','false');
-  setPause(paused);paint();
-  return {frame,maxStep:.12,active:()=>!paused,advance(dt){track.advance(dt*speed);dirty=true;},paint,
+  setPause(paused);linked.choose(initial);paint();
+  return {frame,align(){overlay?.align();},get maxStep(){return active?.hz?.045:.12;},active:()=>!paused,advance(dt){track.advance(dt*speed);dirty=true;},paint,
     dispose(){
+      disposed=true;linked.dispose();overlay?.dispose();label.remove();panel.classList.remove('mc-live');
+      camera.near=.1;camera.updateProjectionMatrix();
       rig.dispose();hud.remove();
       model.root.add(body);body.position.copy(saved);body.scale.copy(scale);
       cage.removeFromParent();
@@ -171,11 +256,11 @@ export function cageView({model,container,camera,controls,invalidate},panel){
 }
 
 export function cageHTML(){
-  return `<div class="cage-tools">
+  return `${linkedHTML()}<div class="cage-tools">
     <button data-freeze>Pause</button><button data-follow>Follow</button><button data-path>Trail</button>
     <select data-next-act aria-label="Queue a behavior">
       <option value="">Watch a behavior…</option>
-      ${Object.entries(acts).filter(([k])=>k!=='search').map(([k,[v]])=>'<option value="'+k+'">'+(k==='feed'?'Seek & handle food':v)+'</option>').join('')}
+      ${Object.entries(acts).filter(([k])=>['walk','sniff','sit','groom','rear','feed','sleep'].includes(k)).map(([k,[v]])=>'<option value="'+k+'">'+(k==='feed'?'Seek & handle food':v)+'</option>').join('')}
     </select>
   </div>
   <div class="cage-status"><span>Simulated · <b data-seed></b></span><span data-travel></span></div>
@@ -184,13 +269,14 @@ export function cageHTML(){
     <select data-rate aria-label="Playback speed"><option value=".25">¼ speed</option><option value=".5">½ speed</option><option value="1">1× speed</option><option value="2">2× speed</option></select>
     <button data-again>Replay</button><button data-new>New path</button>
   </div>
+  ${evidenceHTML}
   <h3>Inside the home cage</h3>
-  <p>Follow the mouse or rotate the box. Choose a behavior to cue it after the current step. Watch the paws circle the nose, brush the whisker pads and sweep over the face. Trail shows the last 18 seconds.</p>
+  <p>Follow the mouse or rotate the box. In free roam, choose a behavior to cue it after the current step. Watch the paws circle the nose, brush the whisker pads and sweep over the face. Trail shows the last 18 seconds.</p>
   <table class="cage-table"><thead><tr><th>Simulated behavior</th><th>Seconds</th></tr></thead><tbody>
     ${Object.entries(acts).map(([k,[label,color]])=>'<tr><td><i style="background:'+color+'"></i>'+label+'</td><td data-seconds="'+k+'">0</td></tr>').join('')}
   </tbody></table>
   <button data-log>Save simulated path · CSV</button>
-  <p class="mouse-limit">The activity strip covers the last minute. Totals cover this run. CSV samples at 10 Hz and retains up to ten minutes. Coordinates follow the trunk in an illustrative 340 × 224 mm box. Replay repeats the automatic sequence from its seed. Manual cues change that sequence.</p>
+  <p class="mouse-limit">The activity strip covers the last minute. Totals cover this run. CSV samples at 10 Hz and retains up to ten minutes. Coordinates follow the trunk in an illustrative 340 × 224 mm box. Replay repeats the automatic sequence from its seed. Manual cues and linked settings change that sequence. In linked mode, replay starts the current setting from its first trial. CSV condition, trial and day indices start at zero. The wheel day index is 0 for baseline and 1 for day five. The last columns describe display settings and simulated draws, never recordings.</p>
   <details><summary>How closely does this match a mouse?</summary>
     <p>Behavior categories follow home-cage video observations. Paw order and grooming strokes follow movement studies. A seeded planner varies turns, pauses and destinations, including food and nest visits. Timings and frequencies are chosen to teach the repertoire. Paths come from this simulation. They cannot establish normal activity levels, welfare, hunger or the behavior of a particular mouse.</p>
     <p>Closed eyes and a low, quiet posture illustrate rest. Assigning a sleep stage requires physiological evidence. The food sequence illustrates handling only. The box is a viewing arena and omits housing equipment.</p>

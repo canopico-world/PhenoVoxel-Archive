@@ -9,14 +9,19 @@ const transform=(p,rotation)=>new T.Matrix4().makeTranslation(...p).multiply(
 // the hindfeet. Separate neck and wrist frames keep the face and digits intact.
 export function posture(s){
   const t=s.clock,u=s.weight;
+  const c=s.study,read=s.signal;
+  const still=['still','quiet','stay'].includes(s.act);
+  const wheel=s.act==='wheel';
+  const smelling=s.act==='odor'&&c.x<c.result.rows[c.index].value;
+  const searching=s.act==='look'||s.act==='loom';
   const on=a=>s.act===a?u:0;
-  const groom=on('groom'),rear=on('rear'),sit=on('sit'),sleep=on('sleep'),feed=on('feed'),sniff=on('sniff');
-  const moving=Math.min(1,s.speed/65+Math.abs(s.turn)/2);
-  const gait=s.speed>83?'trot':'walk';
-  const f=gaitFrame(gait,s.phase*6/gaits[gait].cycles);
+  const groom=on('groom'),rear=on('rear'),sit=on('sit'),sleep=on('sleep')+on('quiet'),feed=on('feed'),sniff=on('sniff')+(smelling?u:0);
+  const moving=wheel?1:Math.min(1,s.speed/65+Math.abs(s.turn)/2);
+  const gait=s.act==='retreat'&&s.speed>168?'run':wheel||s.speed>83?'trot':'walk';
+  const f=gaitFrame(gait,(wheel?read.turns*10%1:s.phase)*6/gaits[gait].cycles);
   const collect=s.act==='feed'?Math.sin(Math.PI*s.weight):0;
-  const pitch=.97*rear+.36*sit+.54*groom+.32*feed;
-  const tilt=.69*groom+.49*feed+.14*sit+.46*sleep+.27*rear+.12*sniff+.34*collect+.065*Math.sin(12*t)*(feed+sniff);
+  const pitch=(searching?.10*u:0)+.97*rear+.36*sit+.54*groom+.32*feed;
+  const tilt=(searching?-.23*u:0)+.69*groom+.49*feed+.14*sit+.46*sleep+.27*rear+.12*sniff+.34*collect+.065*Math.sin(12*t)*(feed+sniff);
   const yaw=.26*Math.sin(3.6*t)*(sniff+rear+sit*.6)+.90*sleep-.04*s.turn;
   const torso=transform([.0185,.069,.002],new T.Euler(-pitch,0,0));
   const neck=transform([.019,.027,.010],new T.Euler(tilt,0,yaw));
@@ -40,12 +45,18 @@ export function posture(s){
     hand.z+=(.006+.001*Math.sin(4*t))*(sit+rear);
     hand.y-=.002*(sit+rear);
     hand.y+=.005*sleep;
+    if(s.act==='choose'){
+      hand.x+=read.turn*.003;
+      hand.z+=.002+.002*Math.abs(read.turn);
+      hand.y-=.002;
+    }
     const turn=new T.Matrix4().makeRotationX(-(.49+.45*stroke)*groom-.63*feed+.44*(sit+rear));
     wrists.push(new T.Matrix4().makeTranslation(...hand.toArray()).multiply(turn).multiply(new T.Matrix4().makeTranslation(-paw.x,-paw.y,-paw.z)));
   }
-  const breath=.00033*(.5-.5*Math.cos(2*pi*2.3*t));
+  const breath=c?.id==='recovery'?.00135*read.pulse:
+    c?.id==='torpor'?0:.00033*(.5-.5*Math.cos(2*pi*2.3*t));
   return {bob,head,neck,torso,wrists,breath,feed,sleep,groom,reach:groom+feed,pitch,
-    paws:f.paws,moving,whisk:(1-sleep)*(1-groom*.72)*(.15*Math.sin(t*38)+.12*(moving+sniff)),
+    paws:f.paws,moving,whisk:(still?0:1)*(1-sleep)*(1-groom*.72)*(.15*Math.sin(t*38)+.12*(moving+sniff)),
     label:groom>.5?(part<.37?'Muzzle circles':part<.69?'Whisker strokes':'Paired face wash'):null};
 }
 
@@ -139,6 +150,10 @@ function deform({position:p,base,weights:w,kind},pose,s){
     p.setXYZ(i,x,y,Math.max(-.0072,z));
   }
   p.needsUpdate=true;
+}
+export function bindInterior(mesh){
+  const binding=bind(mesh,'interior');
+  return (pose,s)=>deform(binding,pose,s);
 }
 export function bindCageRig(atlas){
   const links=[],head=[],arms=[-1,1].map(side=>sleeve(side,atlas.body));

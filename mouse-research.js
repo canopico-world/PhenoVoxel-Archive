@@ -125,7 +125,7 @@ export function mountMouseResearch(viewer, container, refresh) {
   });
   let tab, paper='mixed', stage='result', cutaway=false, pool=[];
   const tag = document.querySelector('.schematic-tag');
-  const explorer=mountInvestigations({panel:find('[data-page=explore]'),viewer,refresh,focusLab,activeTab:()=>tab,motion});
+  const explorer=mountInvestigations({panel:find('[data-page=explore]'),viewer,refresh,focusLab,activeTab:()=>tab,motion,inCage:initial=>open('cage',initial)});
   function switchTab(next) {
     explorer.clear();
     lab.parentElement?.classList.toggle('ml-cage',next==='cage');
@@ -206,14 +206,14 @@ export function mountMouseResearch(viewer, container, refresh) {
     window.scrollBy({top:y-top-4,behavior:'instant'});
 
   }
-  function open(next) {
+  function open(next,initial) {
     if (!viewer.mouseState()) return;
     if (container.dataset.motion!=='observe') motion('observe');
     viewer.changeMouse({overview:true});
     refresh(false);
     switchTab(next);
     if(next==='explore')explorer.choose(0);
-    if(next==='cage')viewer.setMouseScene(context=>cageView(context,find('[data-page=cage]')));
+    if(next==='cage')viewer.setMouseScene(context=>cageView(context,find('[data-page=cage]'),initial));
     if (next==='ear') {
       stage='result'; cutaway=false;
       showEar(true);
@@ -266,7 +266,7 @@ export function mountMouseResearch(viewer, container, refresh) {
     if(ready && ['cage','explore','stride','ear','pigment'].includes(deepLink)){
       const target=deepLink;
       deepLink=null;
-      requestAnimationFrame(()=>{if(!closed && !tab)open(target)});
+      requestAnimationFrame(()=>{if(!closed && !tab)open(target,{id:new URLSearchParams(location.search).get('study')})});
     }
     if (tab==='stride') {
       pressed('gait',container.dataset.motion);

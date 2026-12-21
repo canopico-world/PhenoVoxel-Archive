@@ -14,7 +14,7 @@ export const investigations = [
    ['Seconds to observe',1,10,1,3,'s']),
  entry('cortex','Window on the brain','If you halve the width of a square view, how much stays visible?',
    ['Square','Full height'],'White et al. · Dec 2026',doi('s41592-026-03337-x'),'Cerebrum','cerebrum',
-   'The miniOEG instrument records over a 10 × 10 mm field above the dorsal cortex in freely moving mice. Try cropping that field.',
+   'The miniOEG study reports a nominal 10 × 10 mm field over the dorsal cortex of freely moving mice, with 92 mm² unobstructed. Try cropping the nominal field.',
    'The grid represents an imaging window. The 3D grid illustrates the field above the cerebrum. The area fraction cannot tell us how many neurons fired or what fraction of the brain was recorded.',
    ['Window width',1,10,1,5,'mm']),
  entry('wheel','Wheel running','How did voluntary running change in mice with a painful knee?',
@@ -55,7 +55,7 @@ export const investigations = [
    ['Contrast change',0,20,.5,7,'%']),
  entry('torpor','Heart during torpor','How much does the heart slow during daily torpor?',
    ['Before','Torpor minimum'],'Cardiovascular changes during daily torpor · 2009',pmc(3774276),'Heart','heart-lv heart-rv heart-la heart-ra',
-   'During torpor, mean heart rate fell from 607 to a minimum of 158 beats per minute. Mean core temperature fell from 36.6 °C to a minimum of 25.9 °C.',
+   'In female mice the fed reference averaged 607 beats per minute over 23 hours. During torpor the mean minimum was 158 beats per minute. Mean core temperature fell from 36.6 °C to a minimum of 25.9 °C.',
    'Each mark is a calculated beat at a constant rate. The reported minima may occur at different times. This illustration cannot reconstruct a heartbeat trace or a cooling trajectory.',
    ['Seconds to observe',1,8,1,3,'s']),
  entry('sleep','A day of sleep','How much of a mouse’s day was spent in each sleep state?',
@@ -82,7 +82,7 @@ export function calculate(id,index,x) {
     }
     case 'cortex':{
       const height=index===0?x:10;
-      return {value:x*height+'% of the field',detail:x+' × '+height+' mm covers '+x*height+' of the original 100 mm².',width:x,height};
+      return {value:x*height+'% of the field',detail:x+' × '+height+' mm covers '+x*height+' of the nominal 100 mm².',width:x,height};
     }
     case 'wheel':{
       const [start,end]=index?[3.90,1.69]:[3.01,.69];
