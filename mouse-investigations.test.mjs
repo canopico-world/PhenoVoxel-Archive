@@ -238,3 +238,25 @@ test('cohort, crop and ABR do not drive behavior. Sleep shares a rest pose and w
   const d=a.s.distance;
   a.link(setting('sleep',2));a.advance(10);assert.ok(a.s.distance>d);
 });
+
+import {lifeSetting,growth} from './mouse-cage-life.js';
+test('gestation, birth, weaning and young adult stay distinct',()=>{
+  const f=(x,i=0)=>lifeSetting('family',i,x,7);
+  assert.equal(f(-19).young,false);assert.equal(f(0).young,true);
+  assert.equal(f(20).grams,null);assert.equal(f(21).grams,10.1);
+  assert.equal(f(84).grams,21.7);assert.equal(f(84,1).grams,29.3);
+  assert.equal(growth(56,1),24.7);assert.equal(growth(56,0),19.5);
+  assert.throws(()=>f(85));assert.throws(()=>lifeSetting('family',0,1,14));
+  const t=createTrack(); t.link(f(0));t.advance(8);assert.equal(t.s.act,'sniff');
+  t.link(f(21));t.advance(20);assert.ok(t.s.distance>150);
+});
+test('time and coat phenotype remain independent of the gait planner',()=>{
+  const a=createTrack(),b=createTrack();
+  for(let x=0;x<=12;x+=.5){
+    a.link(lifeSetting('ear',1,x));b.link(lifeSetting('pigment',x*2%4,56));
+    a.advance(.5);b.advance(.5);
+    assert.deepEqual(a.s.events,b.s.events);
+    assert.equal(a.s.study.fraction,x/12);
+  }
+  assert.throws(()=>lifeSetting('ear',0,13));
+});

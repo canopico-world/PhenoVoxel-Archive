@@ -34,7 +34,7 @@ function backHeight(skin) {
 
 // An illustrative outer-ear relief. The spiral rim, forked antihelix, concha
 // and tragus are features of a shape, with no ear canal or auditory connection.
-function relief(skin) {
+export function relief(skin) {
   const sample = backHeight(skin);
   const points = [], indices = [], colors = [];
   const rings = 68, segments = 144;
@@ -93,7 +93,7 @@ export const phenotypes = [
 
 // Apply coherent pigment fields to both the coat and its guard hairs. Retain
 // the deposited texture as microrelief and restore all original attributes on exit.
-function pigmentation(atlas, phenotype) {
+export function pigmentation(atlas, phenotype) {
   const white = new T.Color('#f8f5ed'), dark = new T.Color('#312e30'), pale = new T.Color('#b1a59a');
   const tone = new T.Color();
   const coat = atlas.exterior.get('living:skin');

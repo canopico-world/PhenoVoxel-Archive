@@ -49,7 +49,9 @@ export function createTrack(seed=319){
     const hold=(what,duration=Infinity)=>queue.push({what,duration});
     const mode=s.study?.mode;
     if(mode&&mode!=='roam'&&!queue.length){
-      if(mode==='nest'){
+      if(mode==='brood'){
+        travel(point(-76,5),'walk',-.28);hold('sniff');
+      }else if(mode==='nest'){
         travel(point(...nest),'walk',-.18);hold('sleep');
       }else if(mode==='awake'){
         if(s.act==='walk')hold('sniff',2.2);
@@ -126,7 +128,7 @@ export function createTrack(seed=319){
     if(s.tick%6===0){
       const c=s.study;
       const row=[s.clock,s.act,s.x,s.z,s.yaw,s.speed,s.phase];
-      if(c)row.push(c.id,c.index,c.x??'',c.id==='wheel'?c.day:'',s.trial,s.clock-s.started,
+      if(c)row.push(c.id,c.index,c.x??'',c.id==='wheel'?c.day:c.id==='family'?c.count:'',s.trial,s.clock-s.started,
         c.hz??'',s.signal.sweep,['loom','choose'].includes(c.mode)?s.signal.draw:'');
       s.samples.push(row);
       if(s.samples.length>6000)s.samples.splice(0,100);

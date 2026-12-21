@@ -32,7 +32,7 @@ const labHTML = `
   <div class="mouse-inquiry" hidden>
     <section data-page="cage">${cageHTML()}</section>
     <section data-page="explore"></section>
-    <section data-page="ear">
+    <section data-page="ear"><button data-ear-cage>Watch in cage ↗</button>
       <div class="mouse-row" role="group" aria-label="Cartilage study stages">
         <button data-state="baseline">Mouse</button>
         <button data-state="scaffold">Scaffold</button>
@@ -61,7 +61,7 @@ const labHTML = `
       <p class="mouse-limit" data-limits></p>
       <a data-source target="_blank" rel="noopener"></a>
     </section>
-    <section data-page="pigment">
+    <section data-page="pigment"><button data-coat-cage>Watch in cage ↗</button>
       <div class="mouse-row" role="group" aria-label="Published coat outcomes">
         ${phenotypes.map(item=>`<button data-coat="${item.id}"><i></i>${item.label} <b>${item.count}</b></button>`).join('')}
       </div>
@@ -123,6 +123,7 @@ export function mountMouseResearch(viewer, container, refresh) {
   const pressed = (key, state) => buttons('[data-'+key+']', b => {
     b.setAttribute('aria-pressed',String(b.dataset[key]===state));
   });
+  let coatIndex=1;
   let tab, paper='mixed', stage='result', cutaway=false, pool=[];
   const tag = document.querySelector('.schematic-tag');
   const explorer=mountInvestigations({panel:find('[data-page=explore]'),viewer,refresh,focusLab,activeTab:()=>tab,motion,inCage:initial=>open('cage',initial)});
@@ -161,7 +162,7 @@ export function mountMouseResearch(viewer, container, refresh) {
     viewer.showMouseStudy({kind:'ear',state:stage,cutaway},frame);
   }
   function coat(id,frame=false,prediction=false) {
-    const item=phenotypes.find(row=>row.id===id);
+    const item=phenotypes.find(row=>row.id===id);coatIndex=phenotypes.indexOf(item);
     pressed('coat',prediction ? null : id);
     pressed('effect',prediction ? id : null);
     find('[data-coat-note]').hidden=prediction;
@@ -255,6 +256,8 @@ export function mountMouseResearch(viewer, container, refresh) {
     find('[data-answer]').textContent=b.dataset.predict==='shorter' ? 'Your prediction matches the measurements.' : 'The measured contact was shorter. Compare the two groups below.';
     find('[data-result]').hidden=false;
   });
+  find('[data-ear-cage]').onclick=()=>open('cage',{id:'ear',index:paper==='original'?0:1,x:stage==='result'?12:0});
+  find('[data-coat-cage]').onclick=()=>open('cage',{id:'pigment',index:coatIndex,x:56});
   const play=document.querySelector('#play-pause');
   find('[data-step]').onclick=()=>play.click();
   find('[data-close]').onclick=()=>open(null);

@@ -1,3 +1,4 @@
+import {lifeScene} from './mouse-cage-life.js';
 import * as T from 'three';
 import {linkedHTML,evidenceHTML,linkedPanel} from './mouse-cage-panel.js';
 import {liveOverlay} from './mouse-cage-overlay.js';
@@ -88,6 +89,7 @@ export function cageView({model,container,camera,controls,invalidate},panel,init
   };
   function change(c,trial,reset){
     const switched=c?.id!==active?.id;
+    const refocus=c?.young!==active?.young;
     const token=++revision;
     active=c;track.link(c,trial);
     label.hidden=!c;
@@ -102,7 +104,11 @@ export function cageView({model,container,camera,controls,invalidate},panel,init
       else speed=1;
       q('[data-rate]').value=String(speed).replace(/^0\./,'.');
     }
-    if(c){
+    if(c?.life){
+      label.textContent=c.organ+' · '+c.label;
+      q('[data-cage-grade]').textContent=c.id==='ear'?'Shape supplied by scaffold · illustrative fill':'Illustrative development · compressed time';
+      if(!overlay)overlay=lifeScene(a,actor,cage,c,rig.envelope);
+    }else if(c){
       const grade={source:'Atlas source',traced:'Traced anatomy',simulated:'Illustrative anatomy'};
       q('[data-cage-grade]').textContent=[...new Set(c.ids.map(id=>grade[grading.get(id)]))].join(' / ')||'Cohort comparison';
       label.textContent=c.organ+' · '+c.label;
@@ -122,10 +128,10 @@ export function cageView({model,container,camera,controls,invalidate},panel,init
       }
     }
     reported=-1;dirty=true;paint();
-    if(reset||switched)frame();
+    if(reset||switched||refocus)frame();
     invalidate();return track.s;
   }
-  const linked=linkedPanel(panel,{change,
+  const linked=linkedPanel(panel,{change,play:()=>setPause(false),
     onInside(show){
       const wasDetail=detail;detail=false;inside=show;overlay?.xray(show);dirty=true;
       if(wasDetail)frame();invalidate();
@@ -137,7 +143,7 @@ export function cageView({model,container,camera,controls,invalidate},panel,init
     }});
   let track=createTrack(319),paused=matchMedia('(prefers-reduced-motion: reduce)').matches;
   let follow=false,dirty=true,reported=-1,speed=1;
-  const where=()=>detail&&overlay?overlay.anchor():new T.Vector3(track.s.x*.019,active?.id==='wheel'?1.33:.54,track.s.z*.019);
+  const where=()=>active?.young?new T.Vector3(-1.6,.21,active.id==='family'?-.53:-.84):detail&&overlay?overlay.anchor():new T.Vector3(track.s.x*.019,active?.id==='wheel'?1.33:.54,track.s.z*.019);
   function frame(){
     controls.autoRotate=false;
     controls.minDistance=detail?.14:.65;controls.maxDistance=24;
@@ -145,8 +151,8 @@ export function cageView({model,container,camera,controls,invalidate},panel,init
     const origin=follow?where():new T.Vector3(0,.42,0);
     const zoom=active?.id==='wheel'?5.75:3.35;
     const distance=detail&&overlay?Math.max(.85,overlay.size*.019*2.65)*Math.max(1,1/camera.aspect):
-      follow?Math.max(zoom,4.8/camera.aspect):Math.max(9.25,12.5/camera.aspect);
-    const dir=follow&&active?.id==='cortex'?new T.Vector3(-.03,1,.27):follow?new T.Vector3(-.14,.32,1):new T.Vector3(-.17,1.37,1);
+      follow&&active?.young?(active.id==='family'?Math.max(4.1,5.9/camera.aspect):Math.max(1.55,2.2/camera.aspect)):follow&&active?.id==='ear'?Math.max(2.6,3.8/camera.aspect):follow?Math.max(zoom,4.8/camera.aspect):Math.max(9.25,12.5/camera.aspect);
+    const dir=follow&&active?.young?new T.Vector3(0,1.85,1):follow&&active?.id==='ear'?new T.Vector3(.15,1,.32):follow&&active?.id==='cortex'?new T.Vector3(-.03,1,.27):follow?new T.Vector3(-.14,.32,1):new T.Vector3(-.17,1.37,1);
     controls.target.copy(origin);lastTarget.copy(origin);
     camera.position.copy(origin).addScaledVector(dir.normalize(),distance);controls.update();invalidate();
   }
@@ -200,7 +206,7 @@ export function cageView({model,container,camera,controls,invalidate},panel,init
       camera.position.add(next).sub(lastTarget);controls.target.add(next).sub(lastTarget);lastTarget.copy(next);
     }
     hud.dataset.act=s.act;hud.dataset.tick=s.tick;
-    hud.textContent=(paused?'Paused · ':'')+(pose.label||acts[s.act][0]);
+    hud.textContent=(paused?'Paused · ':'')+(active?.young?'Nest · '+(active.id==='family'?active.count+' pups':'one pup'):pose.label||acts[s.act][0]);
     if(s.clock-reported>=.2||paused||reported<0)report(s);
   }
   q('[data-freeze]').onclick=()=>setPause(!paused);
@@ -239,7 +245,7 @@ export function cageView({model,container,camera,controls,invalidate},panel,init
   q('[data-next-act]').value='';
   q('[data-path]').setAttribute('aria-pressed','false');
   setPause(paused);linked.choose(initial);paint();
-  return {frame,align(){overlay?.align();},get maxStep(){return active?.hz?.045:.12;},active:()=>!paused,advance(dt){track.advance(dt*speed);dirty=true;},paint,
+  return {frame,align(){overlay?.align();},get maxStep(){return active?.hz?.045:.12;},active:()=>!paused,advance(dt){track.advance(dt*speed);linked.advance(dt*speed);dirty=true;},paint,
     dispose(){
       disposed=true;linked.dispose();overlay?.dispose();label.remove();panel.classList.remove('mc-live');
       camera.near=.1;camera.updateProjectionMatrix();
@@ -276,7 +282,7 @@ export function cageHTML(){
     ${Object.entries(acts).map(([k,[label,color]])=>'<tr><td><i style="background:'+color+'"></i>'+label+'</td><td data-seconds="'+k+'">0</td></tr>').join('')}
   </tbody></table>
   <button data-log>Save simulated path · CSV</button>
-  <p class="mouse-limit">The activity strip covers the last minute. Totals cover this run. CSV samples at 10 Hz and retains up to ten minutes. Coordinates follow the trunk in an illustrative 340 × 224 mm box. Replay repeats the automatic sequence from its seed. Manual cues and linked settings change that sequence. In linked mode, replay starts the current setting from its first trial. CSV condition, trial and day indices start at zero. The wheel day index is 0 for baseline and 1 for day five. The last columns describe display settings and simulated draws, never recordings.</p>
+  <p class="mouse-limit">The activity strip covers the last minute. Totals cover this run. CSV samples at 10 Hz and retains up to ten minutes. Coordinates follow the trunk in an illustrative 340 × 224 mm box. Replay repeats the automatic sequence from its seed. Manual cues and linked settings change that sequence. In linked mode, replay starts the current setting from its first trial. CSV condition, trial and day indices start at zero. The wheel day index is 0 for baseline and 1 for day five. For growth studies the slider records weeks for cartilage and days for coat or litter age. The day column carries litter size in the family view. The last columns describe display settings and simulated draws, never recordings.</p>
   <details><summary>How closely does this match a mouse?</summary>
     <p>Behavior categories follow home-cage video observations. Paw order and grooming strokes follow movement studies. A seeded planner varies turns, pauses and destinations, including food and nest visits. Timings and frequencies are chosen to teach the repertoire. Paths come from this simulation. They cannot establish normal activity levels, welfare, hunger or the behavior of a particular mouse.</p>
     <p>Closed eyes and a low, quiet posture illustrate rest. Assigning a sleep stage requires physiological evidence. The food sequence illustrates handling only. The box is a viewing arena and omits housing equipment.</p>

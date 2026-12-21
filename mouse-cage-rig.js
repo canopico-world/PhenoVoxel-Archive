@@ -140,6 +140,10 @@ function deform({position:p,base,weights:w,kind},pose,s){
       y+=back*(axis(torso,1,x,y0,z)-y);
       z+=back*(axis(torso,2,x,y0,z)-z);
     }
+    if(kind==='coat'&&s.study?.id==='family'&&s.study.x<0){
+      const b=smooth(s.study.x,-10,-1)*(1-leg)*Math.exp(-(((y-.057)/.016)**2));
+      x+=(x-.0185)*b*.31;z-=.0014*b;
+    }
     const paw=pose.paws[j];
     y+=leg*paw.travel*.001*pose.moving;
     z+=leg*paw.lift*.001*pose.moving+(1-leg)*(pose.bob+w[k+5]*pose.breath);
@@ -153,7 +157,17 @@ function deform({position:p,base,weights:w,kind},pose,s){
 }
 export function bindInterior(mesh){
   const binding=bind(mesh,'interior');
-  return (pose,s)=>deform(binding,pose,s);
+  const z=binding.base.clone();
+  return (pose,s)=>{
+    if(s.study?.id==='ear'){
+      // A fixed outer scaffold. The tissue surface fills the relief schematically.
+      for(let i=0;i<z.count;i++){
+        const r=Math.floor(i/145)/68;
+        binding.base.setZ(i,z.getZ(i)+(.0013*s.study.fraction+.00065)*(1-r**6));
+      }
+    }
+    deform(binding,pose,s);
+  };
 }
 export function bindCageRig(atlas){
   const links=[],head=[],arms=[-1,1].map(side=>sleeve(side,atlas.body));
@@ -167,6 +181,7 @@ export function bindCageRig(atlas){
   const eyes=atlas.exterior.get('living:eyes'),lids=atlas.exterior.get('living:eyelids');
   const lidBase=lids.children.map(m=>m.geometry.attributes.position.clone());
   return {
+    envelope:links[0].base,
     update(s){
       const pose=posture(s);
       arms.forEach(arm=>arm.pose(pose));
