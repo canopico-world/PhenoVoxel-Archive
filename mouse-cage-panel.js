@@ -10,7 +10,7 @@ export function linkedHTML(){
     <option value="">Free roam · Link a study…</option>
     ${studies.map((s,j)=>'<option value="'+s.id+'">'+number(j)+' · '+s.title+'</option>').join('')}
     </select><button data-unlink hidden>Free roam</button></div>
-    <div class="mouse-row" data-quick><button data-jump="ear">Ear growth</button><button data-jump="pigment">Coat</button><button data-jump="family">Birth to adult</button></div>
+    <div class="mouse-row" data-quick><button data-jump="ear">Ear growth</button><button data-jump="pigment">Coat</button><button data-jump="family">Birth to adult</button><button data-jump="nursery">Mother &amp; pups</button></div>
     <section class="mc-vars" hidden>
       <div class="mouse-row" data-conditions></div>
       <div class="mouse-row" data-days hidden><button data-day="0">Baseline</button><button data-day="1">Day 5</button></div>
@@ -92,6 +92,7 @@ export function linkedPanel(panel,{change,play,onInside,onDetail}){
     trialNote(change(c,trial,reset));
   }
   function choose(initial){
+    if(initial?.id==='nursery')initial={id:'family',x:4};
     running=false;count=8;
     const s=studies.find(s=>s.id===initial?.id);
     trial=0;day=1;
@@ -141,7 +142,7 @@ export function linkedPanel(panel,{change,play,onInside,onDetail}){
   q('[data-next-trial]').onclick=()=>{trial++;apply();};
   q('[data-inside]').onclick=()=>{view(!inside,false);onInside(inside);};
   q('[data-detail]').onclick=()=>{view(true,!detail);onDetail(detail);};
-  return {choose,view,trialNote,advance(dt){
+  return {choose,view,trialNote,hold(){if(running)seek(c.x);},advance(dt){
     if(!running||!c?.life)return;
     time+=dt*(c.id==='ear'?.55:c.x<21?2:4);
     const x=Math.min(+slider.max,Math.floor(time/+slider.step)*+slider.step);

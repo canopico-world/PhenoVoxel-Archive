@@ -16,16 +16,19 @@ export function posture(s){
   const searching=s.act==='look'||s.act==='loom';
   const on=a=>s.act===a?u:0;
   const groom=on('groom'),rear=on('rear'),sit=on('sit'),sleep=on('sleep')+on('quiet'),feed=on('feed'),sniff=on('sniff')+(smelling?u:0);
+  const nurse=on('nurse'),build=on('build'),lick=on('lick');
+  const down=on('collect')+on('returnPup');
+  const lift=s.act==='carry'?1:s.act==='collect'?s.elapsed/s.duration:s.act==='returnPup'?1-s.elapsed/s.duration:0;
   const moving=wheel?1:Math.min(1,s.speed/65+Math.abs(s.turn)/2);
-  const gait=s.act==='retreat'&&s.speed>168?'run':wheel||s.speed>83?'trot':'walk';
+  const gait=(s.act==='retreat'||s.act==='run')&&s.speed>168?'run':wheel||s.speed>83?'trot':'walk';
   const f=gaitFrame(gait,(wheel?read.turns*10%1:s.phase)*6/gaits[gait].cycles);
   const collect=s.act==='feed'?Math.sin(Math.PI*s.weight):0;
   const pitch=(searching?.10*u:0)+.97*rear+.36*sit+.54*groom+.32*feed;
-  const tilt=(searching?-.23*u:0)+.69*groom+.49*feed+.14*sit+.46*sleep+.27*rear+.12*sniff+.34*collect+.065*Math.sin(12*t)*(feed+sniff);
-  const yaw=.26*Math.sin(3.6*t)*(sniff+rear+sit*.6)+.90*sleep-.04*s.turn;
+  const tilt=.13*nurse+(.24+.115*Math.sin(t*17))*lick+build*(.27+.13*Math.sin(10*t))+.21*down-.24*lift+.033*feed*Math.sin(28*t)+.018*Math.sin(3*t)*(1-sleep)+(searching?-.23*u:0)+.69*groom+.49*feed+.14*sit+.46*sleep+.27*rear+.12*sniff+.34*collect+.065*Math.sin(12*t)*(feed+sniff);
+  const yaw=.033*Math.sin(t*1.8)*(1-sleep-lift)+.11*build*Math.sin(t*6)+.26*Math.sin(3.6*t+.4*Math.sin(t*2))*(sniff+rear+sit*.6)+.90*sleep-.04*s.turn;
   const torso=transform([.0185,.069,.002],new T.Euler(-pitch,0,0));
   const neck=transform([.019,.027,.010],new T.Euler(tilt,0,yaw));
-  const bob=.0006*moving*f.bob-.003*sleep;
+  const bob=.0022*nurse+.0006*moving*f.bob-.003*sleep;
   const head=new T.Matrix4().makeTranslation(0,0,bob).multiply(torso).multiply(neck);
   const wrists=[];
   // Illustrate a bout of facial grooming. The first strokes circle the
@@ -44,7 +47,9 @@ export function posture(s){
     hand.lerp(vec(.019+side*.0032,.012+.0006*grip,.004+.001*grip).applyMatrix4(neck),feed);
     hand.z+=(.006+.001*Math.sin(4*t))*(sit+rear);
     hand.y-=.002*(sit+rear);
-    hand.y+=.005*sleep;
+    hand.y+=.005*sleep+.0055*build*Math.sin(t*10+j*pi);
+    hand.z+=.003*build*Math.max(0,Math.cos(t*10+j*pi));
+    hand.x+=side*.002*nurse;
     if(s.act==='choose'){
       hand.x+=read.turn*.003;
       hand.z+=.002+.002*Math.abs(read.turn);
@@ -54,9 +59,9 @@ export function posture(s){
     wrists.push(new T.Matrix4().makeTranslation(...hand.toArray()).multiply(turn).multiply(new T.Matrix4().makeTranslation(-paw.x,-paw.y,-paw.z)));
   }
   const breath=c?.id==='recovery'?.00135*read.pulse:
-    c?.id==='torpor'?0:.00033*(.5-.5*Math.cos(2*pi*2.3*t));
+    c?.id==='torpor'?0:s.vitals&&(!c||c.id==='family')?.00078*s.vitals.inflation:.00078*(.5-.5*Math.cos(2*pi*2.3*t+.7*Math.sin(t*1.4)+.11*Math.sin(3*t)));
   return {bob,head,neck,torso,wrists,breath,feed,sleep,groom,reach:groom+feed,pitch,
-    paws:f.paws,moving,whisk:(still?0:1)*(1-sleep)*(1-groom*.72)*(.15*Math.sin(t*38)+.12*(moving+sniff)),
+    paws:f.paws,moving,whisk:(still?0:1)*(1-sleep)*(1-groom*.72)*(.15*Math.sin(t*38+2*Math.sin(t*2.1))*(.68+.32*Math.sin(t*3.2))+.12*(moving+sniff)),
     label:groom>.5?(part<.37?'Muzzle circles':part<.69?'Whisker strokes':'Paired face wash'):null};
 }
 
@@ -158,7 +163,7 @@ function deform({position:p,base,weights:w,kind},pose,s){
 export function bindInterior(mesh){
   const binding=bind(mesh,'interior');
   const z=binding.base.clone();
-  return (pose,s)=>{
+  const apply=(pose,s)=>{
     if(s.study?.id==='ear'){
       // A fixed outer scaffold. The tissue surface fills the relief schematically.
       for(let i=0;i<z.count;i++){
@@ -168,6 +173,8 @@ export function bindInterior(mesh){
     }
     deform(binding,pose,s);
   };
+  apply.rest=z;
+  return apply;
 }
 export function bindCageRig(atlas){
   const links=[],head=[],arms=[-1,1].map(side=>sleeve(side,atlas.body));
@@ -179,6 +186,7 @@ export function bindCageRig(atlas){
     links.push(bind(atlas.parts.get('living:'+name),name==='tail'?'tail':'foot'));
   }
   const eyes=atlas.exterior.get('living:eyes'),lids=atlas.exterior.get('living:eyelids');
+  const lensBase=eyes.children.map(m=>m.geometry.attributes.position.clone());
   const lidBase=lids.children.map(m=>m.geometry.attributes.position.clone());
   return {
     envelope:links[0].base,
@@ -189,13 +197,19 @@ export function bindCageRig(atlas){
       for(const node of head){
         node.matrixAutoUpdate=false;node.matrix.copy(pose.head);node.matrixWorldNeedsUpdate=true;
       }
-      eyes.visible=pose.sleep<.55;
-      lids.children.forEach((m,j)=>{
-        const p=m.geometry.attributes.position,base=lidBase[j],center=j?.01487:.01554;
-        for(let i=0;i<p.count;i++)p.setZ(i,center+(base.getZ(i)-center)*(1-.94*pose.sleep));
+      const shut=Math.max(pose.sleep,s.blink||0);
+      eyes.visible=shut<.9;
+      eyes.children.forEach((m,j)=>{
+        const p=m.geometry.attributes.position,base=lensBase[j],center=j?.01487:.01554;
+        for(let i=0;i<p.count;i++)p.setZ(i,center+(base.getZ(i)-center)*(1-.96*shut));
         p.needsUpdate=true;
       });
-      for(const shaft of atlas.shafts)shaft.rotation.z=-shaft.userData.whiskSide*pose.whisk;
+      lids.children.forEach((m,j)=>{
+        const p=m.geometry.attributes.position,base=lidBase[j],center=j?.01487:.01554;
+        for(let i=0;i<p.count;i++)p.setZ(i,center+(base.getZ(i)-center)*(1-.94*shut));
+        p.needsUpdate=true;
+      });
+      for(const shaft of atlas.shafts)shaft.rotation.z=-shaft.userData.whiskSide*pose.whisk*(.95+.08*Math.sin(shaft.position.y*2000+s.clock*2));
       return pose;
     },
     dispose(){
@@ -205,7 +219,7 @@ export function bindCageRig(atlas){
         position.needsUpdate=true;
       }
       for(const node of head){node.matrixAutoUpdate=true;node.updateMatrix();node.matrixWorldNeedsUpdate=true;}
-      eyes.visible=true;
+      eyes.visible=true;eyes.children.forEach((m,j)=>{const p=m.geometry.attributes.position;p.copyArray(lensBase[j].array);p.needsUpdate=true;});
       lids.children.forEach((m,j)=>{
         const p=m.geometry.attributes.position;
         p.copyArray(lidBase[j].array);p.needsUpdate=true;

@@ -1,3 +1,4 @@
+import {pupScale} from './mouse-nest.js';
 import * as T from 'three';
 import {phenotypes,relief,pigmentation} from './mouse-research-model.js';
 import {bindInterior} from './mouse-cage-rig.js';
@@ -43,7 +44,7 @@ export function lifeSetting(id,index=0,x,count=8){
  }else if(family){
   organ=age;label=x<0?'Mother':young?count+' pups':(index?'Male':'Female')+' · '+grams.toFixed(1)+' g';
   detail=grams?(x%7?'Interpolated mass':'JAX weekly mean'):stage;
-  note=young?'Mother with an example litter. Watch the coat appear and eyes open.':x<0?'The clock counts down to birth. The selected litter appears together at day zero.':'Following one offspring after weaning. Size scales with the cube root of reference mass, a volume analogy.';
+  note=young?'Hold age to observe care. Pup positions and contact are schematic. A retrieval example moves one pup away from the huddle before the mother carries it back.':x<0?'The clock counts down to birth. The selected litter appears together at day zero.':'Following one offspring after weaning. Size scales with the cube root of reference mass, a volume analogy.';
  }else{
   const p=phenotypes[index];organ=age;label=p.label+' · '+p.count+'/13';detail=stage;
   note=p.description+' The single pup is followed from birth. At day 21 the model switches to the mobile juvenile rig. Size uses a common female reference across all four examples.';
@@ -55,13 +56,34 @@ export function lifeSetting(id,index=0,x,count=8){
 // The age chart constrains landmarks only. Nest motion is illustrative.
 function pup(parent,j){
  const root=new T.Group();parent.add(root);
- const sphere=new T.SphereGeometry(1,20,14);
+ const sphere=new T.SphereGeometry(1,16,10);
  const mat=color=>new T.MeshStandardMaterial({color,roughness:.81});
  const skin=mat(0xcc8578),coat=mat(0xbd665e),face=mat(0xbd665e),iris=mat(0x171415);
  const ball=(m,x,y,z,l,h,w,g=root)=>{
   const o=new T.Mesh(sphere,m);o.position.set(x,y,z);o.scale.set(l,h,w);g.add(o);return o;
  };
- const body=ball(coat,2,5,0,9,5,5);
+ // Continuous dorsal profile from nose to rump. Separate color fields for the muzzle and trunk.
+ const rings=[[-13.5,5,.18,.18],[-12,5,1.8,1.9],[-10,5.6,3,3],[-7,6,4.55,4.4],[-4,6,4.65,4.7],[-2,5.6,4.52,4.48],[1,5.4,5,5],[5,5.4,5.3,5.15],[8,5,4.25,4.25],[10,4,2.3,2.4],[10.8,3,.35,.35]];
+ const path=new T.CatmullRomCurve3(rings.map(([x,y,r])=>new T.Vector3(x,y,r)));
+ const raw=[],idx=[],colors=[],g=new T.BufferGeometry();
+ for(let m=0;m<=54;m++){
+  const {x,y,z:r}=path.getPoint(m/54);
+  for(let n=0;n<24;n++){
+   const a=Math.PI*n/12,b=Math.sin(a),z=Math.cos(a);
+   raw.push(x,y+r*b,r*z);
+   colors.push(1,1,1);
+   const k=m*24+n,l=m*24+(n+1)%24;
+   if(m)idx.push(k-24,l-24,k,l-24,l,k);
+  }
+ }
+ const pos=new T.Float32BufferAttribute(raw,3),tint=new T.Float32BufferAttribute(colors,3);
+ g.setAttribute('position',pos);g.setAttribute('color',tint);g.setIndex(idx);g.computeVertexNormals();
+ const body=new T.Mesh(g,new T.MeshStandardMaterial({vertexColors:true,roughness:.74,side:T.DoubleSide}));
+ root.add(body);
+ const limbs=[],seams=[];
+ const line=(points,r,mat,group)=>{const m=new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(points.map(p=>new T.Vector3(...p))),6,r,4),mat);group.add(m);return m;};
+ const lid=mat(0x804f49),silver=mat(0xbdaea0);
+ iris.roughness=.15;
  const fuzz=new Float32Array(1050*3);
  for(let i=0;i<fuzz.length;i+=3){
    const u=i/fuzz.length*2-1,b=i*2.39996,r=Math.sqrt(1-u*u)*5.09;
@@ -70,38 +92,66 @@ function pup(parent,j){
  const hair=new T.Points(new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(fuzz,3)),new T.PointsMaterial({size:.009,transparent:true}));
  root.add(hair);
  const head=new T.Group();root.add(head);head.position.set(-6,6,0);
- ball(face,0,0,0,5.3,4.9,4.7,head);
- ball(face,-4,-1.5,0,3.5,2.4,3,head);
+
  ball(skin,-7.4,-1.4,0,.8,.65,.95,head);
  const ears=[],eyes=[];
  for(const d of [-1,1]){
-  ears.push(ball(skin,1,3,3.5*d,.8,2.5,1.8,head));
+  const ear=ball(skin,1,3,3.5*d,.66,2.55,1.7,head);
+  ear.rotation.z=-.5;ear.rotation.y=d*.48;ears.push(ear);
+  seams.push(line([[-4.4,.5,d*2.82],[-3.6,.3,d*3.4],[-2.6,.5,d*3.96]],.105,lid,head));
+  for(let m=0;m<4;m++)line([[-5,-1,d*2.45],[-5+m*.5,-.9,d*4],[-6+m*1.55,m*.75-2,d*(7+m*.54)]],.037,silver,head);
   eyes.push(ball(iris,-3.75,.5,d*3.45,.67,.74,.6,head));
   for(const x of [-3,6]){
-   ball(coat,x,3,4*d,2.6,2.4,1.6);
-   ball(skin,x-1.5,1,4.6*d,2.6,.83,1);
+   const limb=new T.Group();root.add(limb);limbs.push(limb);
+   limb.position.set(x,2.9,4*d);
+   ball(coat,0,0,0,2.55,2.38,1.42,limb);
+   ball(skin,-1.35,-1.87,.55*d,1.9,.72,.94,limb);
+   for(let n=-1;n<=1;n++)ball(skin,-3.1-.26*(1-Math.abs(n)),-2.15,.54*d+n*.56,.9,.32,.23,limb);
   }
  }
  const tail=[];
  for(let i=0;i<13;i++)tail.push(ball(skin,10+i*.93,2,0,1.1,.85-i*.047,.85-i*.047));
  const pink=new T.Color(0xc36f67),dark=new T.Color(0x392f30),white=new T.Color(0xf6ede3),pale=new T.Color(0xc3b6aa);
- return (c,t)=>{
+ return (c,t,s)=>{
   const day=c.x,family=c.id==='family';
   root.visible=c.young&&j<(family?c.count:1);
   if(!root.visible)return;
   const v=T.MathUtils.smoothstep(day,0,21),phase=t*3.1+j*2.47;
-  const k=.95+v*.84;hair.material.size=.009*k;
+  const agent=s.pups[j],k=pupScale(day)*(agent?.size||1);hair.material.size=.009*k;
   root.scale.setScalar(k);
   const row=Math.floor(j/3);
   root.position.set(-81+(family?(j%3-1)*(30+v*20)+2*Math.sin(j*11):0),2,-48+(family?(row-1)*(16+v*10)+Math.sin(j*3):0));
   root.rotation.y=(j%3===0?Math.PI:0)+.23*Math.cos(j*9)+.09*Math.sin(phase);
-  head.rotation.z=.08*Math.sin(phase)+.09;
-  body.scale.y=5+.13*Math.sin(phase*3);
+  if(agent){
+   root.position.set(agent.x,1.15+agent.lift*6,agent.z);
+   root.rotation.y=agent.yaw+.065*agent.drive;
+   root.rotation.z=agent.lift*.21;
+  }
+  const drive=agent?.drive??Math.sin(phase),breath=.12*Math.sin(t*(10+j*.35)+j);
+  head.rotation.z=.068*drive;
+  limbs.forEach((l,n)=>{l.rotation.z=.31*drive*(n===0||n===3?1:-1);});
+  for(let n=0;n<pos.count;n++){
+   const x=raw[n*3],y=raw[n*3+1],z=raw[n*3+2];
+   pos.setY(n,y+breath*Math.exp(-x*x/20)*y*.12+Math.min(0,x+4)*head.rotation.z);
+   pos.setZ(n,z+drive*.009*Math.max(0,x)**2);
+  }
+  pos.needsUpdate=true;
   const i=family?0:c.index;
   coat.color.copy(pink).lerp([dark,dark,pale,white][i],T.MathUtils.smoothstep(day,1,10));
   hair.material.color.copy(coat.color).multiplyScalar(1.6);hair.material.opacity=T.MathUtils.smoothstep(day,6,10)*.6;
   face.color.copy(i===1?pink:coat.color);
   if(i===1)face.color.lerp(white,T.MathUtils.smoothstep(day,2,10));
+  if(body.userData.age!==day||body.userData.index!==i){
+   const color=new T.Color();
+   for(let n=0;n<pos.count;n++){
+    const x=raw[3*n],y=raw[3*n+1],z=raw[3*n+2];
+    const patch=T.MathUtils.smoothstep(x+4+1.5*Math.sin(y+z*.6),-1,1);
+    color.copy(face.color).lerp(coat.color,patch).lerp(pink,.25*(1-T.MathUtils.smoothstep(y,0,5)));
+    color.multiplyScalar(.93+.06*Math.sin(n*21)+.04*Math.cos(x*3+z)).toArray(tint.array,n*3);
+   }
+   tint.needsUpdate=true;body.userData.age=day;body.userData.index=i;
+  }
+  seams.forEach(o=>o.visible=day<12);
   iris.color.set(i===3?0x9f393e:0x171415);
   ears.forEach(e=>e.scale.y=.25+2.3*T.MathUtils.smoothstep(day,2,7));
   eyes.forEach(e=>e.visible=day>=12);
@@ -143,11 +193,11 @@ export function lifeScene(a,actor,cage,c,envelope){
    }
    actor.visible=!(cfg.id==='pigment'&&cfg.young);
    actor.scale.setScalar(cfg.grams?Math.cbrt(cfg.grams/24):1);
-   for(const draw of pups)draw(cfg,s.clock);
+   for(const draw of pups)draw(cfg,s.clock,s);
   },
   dispose(){
    reset();actor.visible=true;actor.scale.setScalar(1);
-   skin.material=original;fur.visible=true;nude?.dispose();
+   if(nude){skin.material=original;fur.visible=true;nude.dispose();}
    for(const node of [ear,nest])if(node){
     node.removeFromParent();node.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});
    }

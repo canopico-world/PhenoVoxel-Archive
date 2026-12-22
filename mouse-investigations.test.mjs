@@ -247,7 +247,7 @@ test('gestation, birth, weaning and young adult stay distinct',()=>{
   assert.equal(f(84).grams,21.7);assert.equal(f(84,1).grams,29.3);
   assert.equal(growth(56,1),24.7);assert.equal(growth(56,0),19.5);
   assert.throws(()=>f(85));assert.throws(()=>lifeSetting('family',0,1,14));
-  const t=createTrack(); t.link(f(0));t.advance(8);assert.equal(t.s.act,'sniff');
+  const t=createTrack(); t.link(f(0));t.advance(8);assert.equal(t.s.act,'nurse');assert.equal(t.s.pups.length,7);
   t.link(f(21));t.advance(20);assert.ok(t.s.distance>150);
 });
 test('time and coat phenotype remain independent of the gait planner',()=>{
@@ -259,4 +259,79 @@ test('time and coat phenotype remain independent of the gait planner',()=>{
     assert.equal(a.s.study.fraction,x/12);
   }
   assert.throws(()=>lifeSetting('ear',0,13));
+});
+
+test('a ten minute nursery clock separates pups, varies routines and retrieves at the muzzle',()=>{
+  for(const day of [4,17]){
+    const t=createTrack(),s=t.s;
+    t.link(lifeSetting('family',0,day,9));
+    let lifted=0,blink=0;
+    for(let i=0;i<36000;i++){
+      t.advance(step);
+      assert.ok(s.night>=0&&s.night<=1);
+      if(s.blink>.8)blink++;
+      for(const p of s.pups){
+        assert.ok(Math.hypot(p.x-p.oldX,p.z-p.oldZ)<1.47);
+        assert.ok(Math.abs(p.x)<=141&&Math.abs(p.z)<=87);
+        if(s.act==='carry'&&p.lift===1){
+          lifted++;
+          assert.ok(Math.hypot(p.x-s.x+48,p.z-s.z)<.1);
+        }
+      }
+      if(i%60===0){
+        const pose=posture(s);
+        assert.ok(pose.head.elements.every(Number.isFinite));
+        assert.equal(s.pups.length,9);
+      }
+    }
+    assert.equal(lifted>0,day<14);
+    assert.ok(blink>0&&s.totals.nurse>0&&s.totals.lick>0&&s.totals.build>0);
+    assert.equal(s.samples.length,6000);
+  }
+});
+test('age changes and manual cues do not leave a pup attached to a free roaming adult',()=>{
+  const a=createTrack(),b=createTrack();
+  for(const t of [a,b]){
+    t.link(lifeSetting('family',0,3,6));t.advance(8);t.cue('retrieve');
+    t.advance(20);
+    assert.ok(t.s.totals.carry>0);
+    t.link(null);t.advance(1);assert.equal(t.s.pups.length,0);assert.equal(t.s.target,-1);
+  }
+  assert.deepEqual(a.s,b.s);
+});
+
+import {initialState,advanceSystems} from './mouse-physiology.js';
+import {layerList} from './mouse-physiology-view.js';
+test('adult physiology is step based, recovers, and does not lock breaths to strides',()=>{
+  const s={vitals:initialState(),speed:0,act:'sleep',tick:0,turn:0};
+  const run=n=>{for(let i=0;i<60*n;i++){s.tick++;s.clock=s.tick/60;advanceSystems(s,step);}};
+  run(30);const v=s.vitals;
+  assert.ok(v.bpm<401&&v.hz<2.01);
+  s.speed=250;s.act='run';run(10);
+  assert.ok(v.bpm>720&&v.hz>5.9&&v.heat>0&&v.demand>2);
+  s.speed=0;s.act='sleep';run(1);assert.ok(v.bpm>420&&v.demand>1.4);
+  run(60);assert.ok(v.bpm<401&&v.demand<1.01);
+  s.speed=95;s.act='walk';run(5);assert.ok(Math.abs(v.hz-4.5)<.01);
+  s.speed=142;run(5);assert.ok(Math.abs(v.hz-4.5)<.01);
+  assert.equal(v.history.length,120);
+});
+test('cue run, feeding and pup care use the same clock, with conservative GI transfer',()=>{
+ const t=createTrack(),s=t.s;
+ t.request('run');
+ let peak=0;
+ for(let i=0;i<240;i++){t.advance(step);if(s.act==='run')peak=Math.max(peak,s.speed);}
+ assert.ok(peak>168);
+ t.request('feed');
+ for(let i=0;i<1800&&!s.vitals.dose;i++)t.advance(step);
+ assert.ok(s.vitals.dose>0);
+ t.advance(12);
+ const v=s.vitals;
+ assert.ok(v.stomach>0&&v.bowel>0&&v.distal>0);
+ assert.ok(Math.abs(v.stomach+v.bowel+v.distal-v.dose)<1e-9);
+ t.link(lifeSetting('family',0,4,8));
+ for(let i=0;i<900&&s.act!=='nurse';i++)t.advance(step);
+ assert.equal(s.act,'nurse');assert.equal(v.drive,.14);
+ assert.equal(posture(s).breath,.00078*v.inflation);
+ const tick=s.tick,beat=v.beat;t.advance(0);assert.equal(v.beat,beat);assert.equal(s.tick,tick);
+ assert.equal(layerList.length,7);
 });

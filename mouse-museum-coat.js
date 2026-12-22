@@ -47,7 +47,7 @@ function guardHairs(coat){
     pos.push(v.x,v.y,v.z);norm.push(n.x,n.y,n.z);
     colors.push(shade.r*tint,shade.g*tint,shade.b*tint);
   };
-  for(let i=0;i<29000;i++){
+  for(let i=0;i<33800;i++){
     sample.sample(root,n);const y=root.y*1000,z=root.z*1000,x=root.x*1000;
     if(y<4.6||z<-.5||y>85)continue;
     const eyeY=x>19?15.91:15.60,eyeZ=x>19?14.87:15.54;
@@ -64,7 +64,7 @@ function guardHairs(coat){
     const at=pos.length/3;
     add(0,-.00006,-width,.65);add(0,-.00006,width,.65);
     add(length*.60,lift*.82,-width*.58,1.01);add(length*.60,lift*.82,width*.58,1.01);
-    add(length,lift,0,.77);
+    add(length,lift,0,.8+.27*Math.sin(i*.37));
     indices.push(at,at+1,at+2,at+1,at+3,at+2,at+2,at+3,at+4);
   }
   const g=new T.BufferGeometry();g.setIndex(indices);
@@ -123,7 +123,7 @@ function face(coat){
       const y=5.6+col*.86+row*.22,z=9.1+row*.71+.22*rand();
       const q=facePoint(coat,y,z,side);if(!q)continue;
       const span=6+col*1.8+rand()*2,back=(col-2)*2.5+row,up=(row-1)*2.6+rand()*1.7;
-      const shaft=tube([q,q.clone().add(mm(side*span*.28,back*.05,up*.22+.75)),q.clone().add(mm(side*span*.69,back*.40,up*.72+1.1)),q.clone().add(mm(side*span,back,up))],.000048,col%3===0?umber:pearl,true);
+      const shaft=tube([q,q.clone().add(mm(side*span*.28,back*.05,up*.22+.75)),q.clone().add(mm(side*span*.69,back*.40,up*.72+1.1)),q.clone().add(mm(side*span,back,up))],.000039,col%3===0?umber:pearl,true);
       shaft.geometry.translate(-q.x,-q.y,-q.z);shaft.position.copy(q);shaft.userData.whiskSide=side;whiskers.add(shaft);
     }
   }
@@ -149,7 +149,7 @@ function eyeAperture(coat,side){
     if(k&&j){const b=j*(segments+1)+k,a=b-segments-1;index.push(a-1,b,b-1,a-1,a,b);}
   }
   const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setIndex(side>0?index.reverse():index);g.computeVertexNormals();
-  const lens=new T.Mesh(g,new T.MeshStandardMaterial({color:'#211b18',roughness:.22,side:T.DoubleSide}));
+  const lens=new T.Mesh(g,new T.MeshStandardMaterial({color:'#160f0d',roughness:.105,side:T.DoubleSide}));
   const lid=tube(rim,.00013,new T.MeshStandardMaterial({color:'#604d41',roughness:.83}));
   return {lens,lid};
 }
