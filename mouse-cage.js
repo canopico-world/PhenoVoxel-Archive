@@ -1,3 +1,4 @@
+import {mountLab} from './mouse-cohort-panel.js';
 import {renalAt,markers} from './mouse-evidence.js';
 import {physiologyView} from './mouse-physiology-view.js';
 import {monitor,monitorHTML} from './mouse-monitor.js';
@@ -370,9 +371,10 @@ export function cageView({model,container,camera,controls,invalidate},panel,init
   q('[data-next-act]').value='';
   q('[data-path]').setAttribute('aria-pressed','false');
   setPause(paused);linked.choose(initial);paint();
+  const closeLab=mountLab(panel);
   return {frame,align(){overlay?.align();},get maxStep(){return active?.hz?.045:.12;},active:()=>!paused,advance(dt){track.advance(dt*speed);linked.advance(dt*speed);dirty=true;},paint,
     dispose(){
-      disposed=true;kidneys?.dispose();stopSystems();readout.remove();linked.dispose();overlay?.dispose();label.remove();panel.classList.remove('mc-live');
+      closeLab();disposed=true;kidneys?.dispose();stopSystems();readout.remove();linked.dispose();overlay?.dispose();label.remove();panel.classList.remove('mc-live');
       camera.near=.1;camera.updateProjectionMatrix();
       rig.dispose();hud.remove();
       model.root.add(body);body.position.copy(saved);body.scale.copy(scale);
@@ -387,7 +389,7 @@ export function cageView({model,container,camera,controls,invalidate},panel,init
 }
 
 export function cageHTML(){
-  return `${linkedHTML()}<div class="mouse-row" data-care hidden>
+  return `<button data-open-cohort style="width:100%;min-height:44px;margin:6px 0;background:#bde6be;color:#0a2822">Virtual experiment lab · compare groups</button>${linkedHTML()}<div class="mouse-row" data-care hidden>
     <small style="width:100%">Choose a care behavior to hold this age. Retrieval is shown before day 14.</small><button data-task="nurse">Nurse</button><button data-task="lick">Groom pup</button><button data-task="retrieve">Retrieve</button><button data-task="build">Build nest</button><button data-task="feed">Eat</button>
   </div><div class="cage-tools">
     <button data-freeze>Pause</button><button data-follow>Follow</button><button data-path>Trail</button>
