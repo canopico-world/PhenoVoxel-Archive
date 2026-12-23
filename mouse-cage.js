@@ -1,3 +1,4 @@
+import {renalAt,markers} from './mouse-evidence.js';
 import {physiologyView} from './mouse-physiology-view.js';
 import {monitor,monitorHTML} from './mouse-monitor.js';
 import {lifeScene} from './mouse-cage-life.js';
@@ -91,7 +92,7 @@ export function cageView({model,container,camera,controls,invalidate},panel,init
   const dashboard=monitor(panel);
   const readout=document.createElement('div');readout.className='mc-hud';readout.hidden=true;
   container.append(readout);
-  let physiology=null,system='',serial=0;
+  let kidneys=null,physiology=null,system='',serial=0;
   function stopSystems(){
     serial++;physiology?.dispose();physiology=null;system='';
     dashboard.select('');readout.hidden=true;
@@ -139,14 +140,19 @@ export function cageView({model,container,camera,controls,invalidate},panel,init
     dirty=true;invalidate();
   };
   function change(c,trial,reset){
+    kidneys?.dispose();kidneys=null;
+    const renal=c?.id==='family'&&renalAt(c.x);
     const switched=c?.id!==active?.id;
-    const refocus=c?.young!==active?.young;
+    const refocus=c?.young!==active?.young||c?.view!==active?.view||(c?.x<0)!==(active?.x<0);
     const token=++revision;
-    const allowed=!c||(c.id==='family'&&c.young);
+    const allowed=!c||(c.id==='family'&&c.young&&c.view==='cage');
+    if(refocus&&c?.id==='family'){follow=true;q('[data-follow]').textContent='Full cage';}
+    q('[data-follow]').hidden=!!c?.view&&c.view!=='cage';
+    q('[data-next-act]').disabled=!!c?.view&&c.view!=='cage';
     if(!allowed)stopSystems();
     q('[data-monitor]').hidden=!allowed;
     active=c;track.link(c,trial);
-    q('[data-care]').hidden=!(c?.id==='family'&&c.young);
+    q('[data-care]').hidden=!(c?.id==='family'&&c.young&&c.view==='cage');
     q('[data-task=retrieve]').hidden=c?.x>=14;
     label.hidden=!c;
     if(!c||switched)delete label.dataset.study;
@@ -161,9 +167,33 @@ export function cageView({model,container,camera,controls,invalidate},panel,init
       q('[data-rate]').value=String(speed).replace(/^0\./,'.');
     }
     if(c?.life){
-      label.textContent=c.organ+' · '+c.label;
+      label.textContent=c.organ+' · '+(c.id==='family'?'#'+(c.individual+1)+(c.view==='cage'?' · '+c.label:''):c.label);
       q('[data-cage-grade]').textContent=c.id==='ear'?'Shape supplied by scaffold · illustrative fill':'Illustrative development · compressed time';
       if(!overlay)overlay=lifeScene(a,actor,cage,c,rig.envelope);
+      if(c.ageMap){
+        const map=c.ageMap;label.textContent=map.title;
+        const reveal=()=>{
+          if(disposed||token!==revision)return;
+          if(Object.keys(map.colors).length)kidneys=physiologyView(a,'aging',map.colors);
+          q('[data-cage-grade]').textContent=map.title+(kidneys?' · cohort overlay':' · chart only');dirty=true;invalidate();
+        };
+        if(a.interiorReady)reveal();else a.openInterior().then(reveal).catch(()=>{if(token===revision)label.textContent='Atlas unavailable';});
+      }else if(renal){
+        const [marker,key,max]=markers[c.marker];
+        c.renalIntensity=renal[key]/max;
+        label.textContent=renal.months+' mo · male study';
+        const reveal=()=>{
+          if(disposed||token!==revision)return;
+          kidneys=physiologyView(a,'renal');
+          q('[data-cage-grade]').textContent='Kidney color · '+marker+' · male study group';
+          dirty=true;invalidate();
+        };
+        if(a.interiorReady)reveal();
+        else a.openInterior().then(reveal).catch(()=>{
+          if(!disposed&&token===revision)q('[data-cage-grade]').textContent='Kidney atlas unavailable · reselect to retry';
+        });
+      }
+      if(c.scan&&c.x===-5&&c.view==='portrait')q('[data-cage-grade]').textContent='Optical surface · EMA79';else if(c.scan&&c.x!==-5&&['portrait','bone'].includes(c.view))q('[data-cage-grade]').textContent='MRI segmentation · EMA'+(c.x===-6?146:147);
     }else if(c){
       const grade={source:'Atlas source',traced:'Traced anatomy',simulated:'Illustrative anatomy'};
       q('[data-cage-grade]').textContent=[...new Set(c.ids.map(id=>grade[grading.get(id)]))].join(' / ')||'Cohort comparison';
@@ -199,16 +229,17 @@ export function cageView({model,container,camera,controls,invalidate},panel,init
     }});
   let track=createTrack(319),paused=matchMedia('(prefers-reduced-motion: reduce)').matches;
   let follow=false,dirty=true,reported=-1,speed=1;
-  const where=()=>system?new T.Vector3(track.s.x*.019,.38,track.s.z*.019):active?.young?new T.Vector3(active.id==='family'?(track.s.x-66)*.0095:-1.6,.21,active.id==='family'?(track.s.z-34)*.0095:-.84):detail&&overlay?overlay.anchor():new T.Vector3(track.s.x*.019,active?.id==='wheel'?1.33:.54,track.s.z*.019);
+  const isolated=()=>active?.view==='portrait'||active?.view==='bone';
+  const where=()=>isolated()?new T.Vector3(0,155*.019,0):system?new T.Vector3(track.s.x*.019,.38,track.s.z*.019):active?.young?new T.Vector3(active.id==='family'?(track.s.x-66)*.0095:-1.6,.21,active.id==='family'?(track.s.z-34)*.0095:-.84):detail&&overlay?overlay.anchor():new T.Vector3(track.s.x*.019,active?.id==='wheel'?1.33:.54,track.s.z*.019);
   function frame(){
     controls.autoRotate=false;
     controls.minDistance=detail?.14:.65;controls.maxDistance=24;
     camera.near=detail?.002:.04;camera.updateProjectionMatrix();
     const origin=follow?where():new T.Vector3(0,.42,0);
     const zoom=active?.id==='wheel'?5.75:3.35;
-    const distance=follow&&system?Math.max(2.5,3.45/camera.aspect):detail&&overlay?Math.max(.85,overlay.size*.019*2.65)*Math.max(1,1/camera.aspect):
+    const distance=isolated()?Math.max(1.95,2.45/camera.aspect):active?.view==='uterus'?Math.max(2.15,2.85/camera.aspect):follow&&system?Math.max(2.5,3.45/camera.aspect):detail&&overlay?Math.max(.85,overlay.size*.019*2.65)*Math.max(1,1/camera.aspect):
       follow&&active?.young?(active.id==='family'?Math.max(5.1,7.5/camera.aspect):Math.max(1.55,2.2/camera.aspect)):follow&&active?.id==='ear'?Math.max(2.6,3.8/camera.aspect):follow?Math.max(zoom,4.8/camera.aspect):Math.max(9.25,12.5/camera.aspect);
-    const dir=follow&&system?new T.Vector3(-.12,.62,1):follow&&active?.young?new T.Vector3(0,1.85,1):follow&&active?.id==='ear'?new T.Vector3(.15,1,.32):follow&&active?.id==='cortex'?new T.Vector3(-.03,1,.27):follow?new T.Vector3(-.14,.32,1):new T.Vector3(-.17,1.37,1);
+    const dir=isolated()?new T.Vector3(0,.09,1):active?.view==='uterus'?new T.Vector3(0,1,.13):follow&&system?new T.Vector3(-.12,.62,1):follow&&active?.young?new T.Vector3(0,1.85,1):follow&&active?.id==='ear'?new T.Vector3(.15,1,.32):follow&&active?.id==='cortex'?new T.Vector3(-.03,1,.27):follow?new T.Vector3(-.14,.32,1):new T.Vector3(-.17,1.37,1);
     controls.target.copy(origin);lastTarget.copy(origin);
     camera.position.copy(origin).addScaledVector(dir.normalize(),distance);controls.update();invalidate();
   }
@@ -249,6 +280,7 @@ export function cageView({model,container,camera,controls,invalidate},panel,init
       label.dataset.fraction=s.signal.sweep.toFixed(4);
       label.dataset.parts=String(active.ids.length);
     }
+    kidneys?.update(s,pose);
     if(physiology){
       physiology.update(s,pose);
       dashboard.paint(s,system,paused,acts[s.act][0]);
@@ -270,7 +302,7 @@ export function cageView({model,container,camera,controls,invalidate},panel,init
       m.position.x+=d*(i%2?5:-5);
     });
     if(!active||active.life){
-      if(system)floor.material.color.set(0x263e4a);
+      if(system||kidneys||active?.view==='uterus')floor.material.color.set(0x263e4a);
       else floor.material.color.setRGB(1-.63*s.night,1-.54*s.night,1-.36*s.night);
       chips.material.color.set(system?0x41525c:0xffffff);
     }
@@ -289,7 +321,7 @@ export function cageView({model,container,camera,controls,invalidate},panel,init
     }
     if(reported<0||s.clock-reported>=.2||paused)q('[data-period]').textContent=s.night>.5?'Dark phase':'Light phase';
     hud.dataset.act=s.act;hud.dataset.tick=s.tick;
-    hud.textContent=(paused?'Paused · ':'')+(active?.young?(active.id==='family'?acts[s.act][0]+' · '+active.count+' pups':'Nest · one pup'):pose.label||acts[s.act][0]);
+    hud.textContent=active?.ageMap?active.ageMap.title:kidneys?'Kidney · '+markers[active.marker][0]:active?.scan&&active.x===-5&&active.view==='portrait'?'Optical · EMA79':active?.scan&&active.x!==-5&&['portrait','bone'].includes(active.view)?'MRI · EMA'+(active.x===-6?146:147):active?.view==='uterus'?'Uterine horns · '+active.count+' sites':isolated()?'#'+(active.individual+1)+' · '+(active.view==='bone'?'Skeleton':'Development'):(paused?'Paused · ':'')+(active?.young?(active.id==='family'?acts[s.act][0]+' · '+active.count+' pups':'Nest · one pup'):pose.label||acts[s.act][0]);
     if(s.clock-reported>=.2||paused||reported<0)report(s);
   }
   q('[data-freeze]').onclick=()=>setPause(!paused);
@@ -340,7 +372,7 @@ export function cageView({model,container,camera,controls,invalidate},panel,init
   setPause(paused);linked.choose(initial);paint();
   return {frame,align(){overlay?.align();},get maxStep(){return active?.hz?.045:.12;},active:()=>!paused,advance(dt){track.advance(dt*speed);linked.advance(dt*speed);dirty=true;},paint,
     dispose(){
-      disposed=true;stopSystems();readout.remove();linked.dispose();overlay?.dispose();label.remove();panel.classList.remove('mc-live');
+      disposed=true;kidneys?.dispose();stopSystems();readout.remove();linked.dispose();overlay?.dispose();label.remove();panel.classList.remove('mc-live');
       camera.near=.1;camera.updateProjectionMatrix();
       rig.dispose();hud.remove();
       model.root.add(body);body.position.copy(saved);body.scale.copy(scale);

@@ -13,22 +13,20 @@ export const extensions=[
  observation:'Among 13 founders in the Tyr study, seven were black, three mosaic, one lightly pigmented and two albino. Two black founders also showed DNA changes.',
  caution:'Each selection represents a different example animal. The study reported phenotypes, not daily color measurements. Age cues come from a separate pup chart. Behavior is independent of color.',
  source:'Founder phenotypes · Table 1',url:'https://doi.org/10.1371/journal.pone.0155812'},
- {id:'family',title:'Birth to adulthood',options:['Female pup','Male pup'],scale:['Days relative to birth',-19,84,1,-19,'d'],question:'How does a litter develop?',
+ {id:'family',title:'Pregnancy & development',options:['Female','Male'],scale:['Days relative to birth',-19,630,1,-19,'d'],question:'How does a litter develop?',
  observation:'In 27 C57BL/6J litters, mean gestation was 19.0 ± 0.2 days and mean litter size was 7.5 ± 1.3 pups (SD). Select an example size. Each pup appears at birth in a single scene change.',
- caution:'The nest is schematic. At day 21 the view switches to one juvenile. The others leave the view. Weekly mean weights come from a separate JAX colony. Intermediate values are linear estimates. Early sizes, maternal outline, motion and timing are illustrative. No survival or fertility prediction.',
+ caution:'The nest is schematic. At day 21 the view switches to one juvenile. The others leave the view. Mean weights come from two JAX cohorts. Intermediate values are linear estimates. Early sizes, maternal outline, motion and timing are illustrative. No survival or fertility prediction.',
  source:'Gestation and litter size · Results',url:'https://pmc.ncbi.nlm.nih.gov/articles/PMC4671784/'}
 ];
 export const references='<a target="_blank" rel="noopener" href="'+ages+'">Pup appearance ↗</a> · <a target="_blank" rel="noopener" href="'+mass+'">Weekly mass data ↗</a>';
-const weights=[[10.1,14.9,17.4,18,18.9,19.5,20,20.2,21.1,21.7],[10.1,16.1,19.2,21.7,23.4,24.7,26.1,26.7,28.2,29.3]];
-export function growth(day,sex){
- if(day<21)return null;
- const w=day/7-3,i=Math.floor(w),a=weights[sex];
- return T.MathUtils.lerp(a[i],a[Math.ceil(w)],w-i);
-}
+import {growth,reference,ageLabel,variant,milestone} from './mouse-growth.js';
+import {prenatal} from './mouse-embryo.js';
+export {growth};
 export function lifeSetting(id,index=0,x,count=8){
  const study={...extensions.find(s=>s.id===id)};
  const [,min,max,,start]=study.scale;
  x=Number(x??start);
+ if(id==='family'&&!Number.isInteger(x))throw RangeError('Whole days only');
  if(!study.options[index]||!Number.isFinite(x)||x<min||x>max||![6,7,8,9].includes(count))throw RangeError('Invalid life stage');
  const family=id==='family',ear=id==='ear',young=!ear&&x>=0&&x<21;
  const grams=ear?null:growth(x,family?index:0);
@@ -42,9 +40,9 @@ export function lifeSetting(id,index=0,x,count=8){
   detail=x===0?'Starting shape':x===12?'Cartilage reported':x===4&&!index?'External support removed':'Illustrative interval';
   note=(index?'Cartilage and stromal cells. ':'Bovine cartilage cells. ')+'The grid marks the original shape. Pink relief illustrates tissue occupying that space. Only the endpoint is a tissue observation in this animation.';
  }else if(family){
-  organ=age;label=x<0?'Mother':young?count+' pups':(index?'Male':'Female')+' · '+grams.toFixed(1)+' g';
-  detail=grams?(x%7?'Interpolated mass':'JAX weekly mean'):stage;
-  note=young?'Hold age to observe care. Pup positions and contact are schematic. A retrieval example moves one pup away from the huddle before the mother carries it back.':x<0?'The clock counts down to birth. The selected litter appears together at day zero.':'Following one offspring after weaning. Size scales with the cube root of reference mass, a volume analogy.';
+  organ=ageLabel(x);label=x<0?'Prenatal':young?count+' pups':(index?'Male':'Female')+(grams?' · '+grams.toFixed(1)+' g':'');
+  detail=grams?(reference(x,index).sd?'JAX cohort mean':'Interpolated mass'):milestone(x)[1];
+  note=young?'Select Cage and hold age to observe care. Pup positions and contact are schematic. A retrieval example moves one pup away from the huddle before the mother carries it back.':x<0?'The example follows a 19-day gestation. The selected litter appears together at day zero.':'Following one offspring after weaning. Size uses the cube root of reference mass and a fixed illustrative offset.';
  }else{
   const p=phenotypes[index];organ=age;label=p.label+' · '+p.count+'/13';detail=stage;
   note=p.description+' The single pup is followed from birth. At day 21 the model switches to the mobile juvenile rig. Size uses a common female reference across all four examples.';
@@ -96,7 +94,7 @@ function pup(parent,j){
  ball(skin,-7.4,-1.4,0,.8,.65,.95,head);
  const ears=[],eyes=[];
  for(const d of [-1,1]){
-  const ear=ball(skin,1,3,3.5*d,.66,2.55,1.7,head);
+  const ear=ball(skin,1.04,2.3,4.08*d,.94,2.55,1.36,head);
   ear.rotation.z=-.5;ear.rotation.y=d*.48;ears.push(ear);
   seams.push(line([[-4.4,.5,d*2.82],[-3.6,.3,d*3.4],[-2.6,.5,d*3.96]],.105,lid,head));
   for(let m=0;m<4;m++)line([[-5,-1,d*2.45],[-5+m*.5,-.9,d*4],[-6+m*1.55,m*.75-2,d*(7+m*.54)]],.037,silver,head);
@@ -104,20 +102,77 @@ function pup(parent,j){
   for(const x of [-3,6]){
    const limb=new T.Group();root.add(limb);limbs.push(limb);
    limb.position.set(x,2.9,4*d);
-   ball(coat,0,0,0,2.55,2.38,1.42,limb);
+   ball(coat,.1,.52,-.23*d,x<0?1.78:2.67,x<0?2.59:2.8,1.33,limb).rotation.z=x<0?.37:-.52;
+   line([[.65,.1,.13*d],[.32,-1.19,.32*d],[-1.11,-1.76,.54*d]],.74,skin,limb);
    ball(skin,-1.35,-1.87,.55*d,1.9,.72,.94,limb);
-   for(let n=-1;n<=1;n++)ball(skin,-3.1-.26*(1-Math.abs(n)),-2.15,.54*d+n*.56,.9,.32,.23,limb);
+   const digits=x<0?4:5;
+   for(let n=0;n<digits;n++){
+    const k=n-(digits-1)/2;
+    const digit=ball(skin,-3.05+.12*Math.abs(k),-2.03,.54*d+k*.47,.92-.1*Math.abs(k),.26,.202,limb);
+    digit.rotation.y=k*.14;
+    ball(skin,-1.92,-2.36,.54*d+k*.38,.31,.14,.17,limb);
+   }
   }
  }
  const tail=[];
- for(let i=0;i<13;i++)tail.push(ball(skin,10+i*.93,2,0,1.1,.85-i*.047,.85-i*.047));
+ for(let i=0;i<22;i++)tail.push(ball(skin,10+i*.5,2,0,.7,.88-i*.037,.88-i*.037));
+ const selected=new T.Mesh(new T.TorusGeometry(11,.25,6,56),new T.MeshBasicMaterial({color:0xffdb68,depthWrite:false,transparent:true,opacity:.87}));
+ selected.rotation.x=Math.PI/2;selected.scale.y=.65;selected.position.y=1.1;selected.material.depthTest=false;selected.renderOrder=12;root.add(selected);
+ const bones=new T.Group();root.add(bones);
+ const blue=mat(0x49bfde),ivory=mat(0xffe9b6),teeth=mat(0xfff6dd),crease=mat(0x7d4239);
+ const tooth=[];
+ // Topographic illustration; ossification centers remain distinct from cartilage.
+ const skull=mat(0xffd694);skull.transparent=true;skull.opacity=.48;skull.depthWrite=false;
+ ball(skull,-6.5,6,0,4.2,3.85,3.88,bones);
+ const shafts=[],spine=[];
+ for(let n=0;n<22;n++){
+   const x=-3.5+n*.63;
+   spine.push(ball(ivory,x,8.6-.054*(x-1)**2,0,.29,.4,.65,bones));
+ }
+ for(const d of [-1,1]){
+  line([[-6,4,2*d],[-9,3.7,1.5*d],[-12,4,.44*d]],.26,ivory,bones);
+  for(let r=0;r<9;r++){
+    const x=-3+r*.82;
+    line([[x,8.1,.4*d],[x+.4,7.2,3*d],[x+.8,4.5,3.8*d],[x+.9,2.8,1.4*d]],.125,ivory,bones);
+  }
+  for(const x of [-3,6]){
+    const path=[[x,5,2.7*d],[x+1.1,3.4,3.65*d],[x-1.3,1.45,4.3*d]];
+    line(path,.44,blue,bones);
+    for(let i=0;i<2;i++){
+      const at=t=>path[i].map((a,k)=>a+(path[i+1][k]-a)*t);
+      const shaft=line([at(.3),at(.5),at(.7)],.49,ivory,bones);
+      const center=new T.Vector3(...at(.5));shaft.geometry.translate(-center.x,-center.y,-center.z);
+      shaft.position.copy(center);shafts.push(shaft);
+    }
+  }
+  ball(crease,-7.94,-1.26,.48*d,.22,.135,.15,head);
+  line([[-7.38,-1.99,0],[-6.72,-2.1,1.02*d],[-5.4,-2.28,d*1.67]],.083,crease,head);
+  tooth.push(ball(teeth,-7,-2.17,.2*d,.26,.39,.155,head));
+  const rim=ears[d>0?1:0];
+  const inner=ball(crease,.02,.1,.81*d,.66,.66,.18,rim);
+  inner.rotation.x=-.18;
+  ball(skin,.05,-.23,.91*d,.47,.25,.16,rim);
+ }
+ const veil=mat(0x5d95a8);veil.transparent=true;veil.opacity=.17;veil.depthWrite=false;
+ const outer=body.material;
+ const milk=ball(mat(0xf6cfaa),3.6,2.28,3.53,2.28,1.34,1.1);
+ const strand=[];
+ for(let i=0;i<1900;i++){
+  const n=(i*257)%pos.count,x=raw[3*n],y=raw[3*n+1],z=raw[3*n+2];
+  if(x< -10)continue;
+  const l=.25+.32*Math.sin(i*41)**2;
+  strand.push(x,y,z,x+l,y+(y-5.3)*.062,z*1.062);
+ }
+ const silk=new T.LineSegments(new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(strand,3)),new T.LineBasicMaterial({color:0x63544d,transparent:true,opacity:.34}));
+ root.add(silk);
  const pink=new T.Color(0xc36f67),dark=new T.Color(0x392f30),white=new T.Color(0xf6ede3),pale=new T.Color(0xc3b6aa);
  return (c,t,s)=>{
   const day=c.x,family=c.id==='family';
-  root.visible=c.young&&j<(family?c.count:1);
+  const focus=family&&c.view&&c.view!=='cage',chosen=(c.individual??0)===j;
+  root.visible=c.young&&j<(family?c.count:1)&&(!focus||chosen);
   if(!root.visible)return;
   const v=T.MathUtils.smoothstep(day,0,21),phase=t*3.1+j*2.47;
-  const agent=s.pups[j],k=pupScale(day)*(agent?.size||1);hair.material.size=.009*k;
+  const agent=s.pups[j],k=pupScale(day)*(family?variant(j).size:1);hair.material.size=.009*k;
   root.scale.setScalar(k);
   const row=Math.floor(j/3);
   root.position.set(-81+(family?(j%3-1)*(30+v*20)+2*Math.sin(j*11):0),2,-48+(family?(row-1)*(16+v*10)+Math.sin(j*3):0));
@@ -126,6 +181,20 @@ function pup(parent,j){
    root.position.set(agent.x,1.15+agent.lift*6,agent.z);
    root.rotation.y=agent.yaw+.065*agent.drive;
    root.rotation.z=agent.lift*.21;
+  }
+  const sk=c.view==='bone',age=day+(family?variant(j).shift:0);
+  shafts.forEach(m=>m.scale.setScalar(1+.63*v));
+  selected.visible=family&&chosen&&!focus;bones.visible=sk;
+  body.material=sk?veil:outer;
+  silk.visible=!sk&&family&&age>=6;
+  silk.material.opacity=.48*T.MathUtils.smoothstep(age,5,12);
+  hair.visible=!sk;head.visible=!sk;
+  limbs.forEach(l=>l.visible=!sk);
+  milk.visible=!sk&&family&&day>0&&day<5;
+  tooth.forEach(m=>m.visible=age>=7);
+  if(focus){
+   root.scale.setScalar(1.7*variant(j).size);
+   root.position.set(-5,146,0);root.rotation.set(0,0,0);
   }
   const drive=agent?.drive??Math.sin(phase),breath=.12*Math.sin(t*(10+j*.35)+j);
   head.rotation.z=.068*drive;
@@ -137,7 +206,7 @@ function pup(parent,j){
   }
   pos.needsUpdate=true;
   const i=family?0:c.index;
-  coat.color.copy(pink).lerp([dark,dark,pale,white][i],T.MathUtils.smoothstep(day,1,10));
+  coat.color.copy(pink).lerp([dark,dark,pale,white][i],T.MathUtils.smoothstep(age,2,11));
   hair.material.color.copy(coat.color).multiplyScalar(1.6);hair.material.opacity=T.MathUtils.smoothstep(day,6,10)*.6;
   face.color.copy(i===1?pink:coat.color);
   if(i===1)face.color.lerp(white,T.MathUtils.smoothstep(day,2,10));
@@ -151,15 +220,17 @@ function pup(parent,j){
    }
    tint.needsUpdate=true;body.userData.age=day;body.userData.index=i;
   }
-  seams.forEach(o=>o.visible=day<12);
+  seams.forEach(o=>o.visible=age<12);
   iris.color.set(i===3?0x9f393e:0x171415);
-  ears.forEach(e=>e.scale.y=.25+2.3*T.MathUtils.smoothstep(day,2,7));
-  eyes.forEach(e=>e.visible=day>=12);
-  tail.forEach((o,i)=>{o.position.z=i*.41*Math.sin(phase*.55+i*.11);o.position.x=10+i*.77-i*i*.036;});
+  ears.forEach(e=>e.scale.y=.59+2.32*T.MathUtils.smoothstep(day,2,10));
+  eyes.forEach(e=>e.visible=age>=12);
+  tail.forEach((o,i)=>{o.position.z=i*.18*Math.sin(phase*.55+i*.085);o.position.x=9.35+i*(.41+v*.25);
+    o.position.y=1.04+1.75*Math.exp(-i*.32)+.23*Math.sin(i*.35);o.visible=!sk;});
  };
 }
 export function lifeScene(a,actor,cage,c,envelope){
  const nest=new T.Group();cage.add(nest);
+ const gestation=c.id==='family'?prenatal(a,nest):null;
  const pups=c.id==='ear'?[]:Array.from({length:c.id==='family'?9:1},(_,j)=>pup(nest,j));
  const [skin,fur]=a.exterior.get('living:skin').children;
  const original=skin.material;
@@ -191,12 +262,14 @@ export function lifeScene(a,actor,cage,c,envelope){
     const saved=positions.array;positions.array=prior;
     pigmentation(temp,phenotypes[i].id);positions.array=saved;last=i;
    }
-   actor.visible=!(cfg.id==='pigment'&&cfg.young);
-   actor.scale.setScalar(cfg.grams?Math.cbrt(cfg.grams/24):1);
+   gestation?.update(cfg,pose);
+   actor.visible=cfg.view!=='portrait'&&cfg.view!=='bone'&&!(cfg.id==='pigment'&&cfg.young);
+   const mass=cfg.reading??cfg.grams??(cfg.id==='family'&&cfg.x>=21?growth(168,cfg.index):null);
+   actor.scale.setScalar(mass?Math.cbrt(mass/24)*(!cfg.reading&&cfg.id==='family'?variant(cfg.individual??0).size:1):1);
    for(const draw of pups)draw(cfg,s.clock,s);
   },
   dispose(){
-   reset();actor.visible=true;actor.scale.setScalar(1);
+   gestation?.dispose();reset();actor.visible=true;actor.scale.setScalar(1);
    if(nude){skin.material=original;fur.visible=true;nude.dispose();}
    for(const node of [ear,nest])if(node){
     node.removeFromParent();node.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});

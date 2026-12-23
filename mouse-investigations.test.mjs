@@ -246,7 +246,7 @@ test('gestation, birth, weaning and young adult stay distinct',()=>{
   assert.equal(f(20).grams,null);assert.equal(f(21).grams,10.1);
   assert.equal(f(84).grams,21.7);assert.equal(f(84,1).grams,29.3);
   assert.equal(growth(56,1),24.7);assert.equal(growth(56,0),19.5);
-  assert.throws(()=>f(85));assert.throws(()=>lifeSetting('family',0,1,14));
+  assert.throws(()=>f(631));assert.throws(()=>lifeSetting('family',0,1,14));
   const t=createTrack(); t.link(f(0));t.advance(8);assert.equal(t.s.act,'nurse');assert.equal(t.s.pups.length,7);
   t.link(f(21));t.advance(20);assert.ok(t.s.distance>150);
 });
@@ -334,4 +334,77 @@ test('cue run, feeding and pup care use the same clock, with conservative GI tra
  assert.equal(posture(s).breath,.00078*v.inflation);
  const tick=s.tick,beat=v.beat;t.advance(0);assert.equal(v.beat,beat);assert.equal(s.tick,tick);
  assert.equal(layerList.length,7);
+});
+
+import {juvenile,aging,reference,variant,milestone} from './mouse-growth.js';
+test('development covers complete days without linking separate JAX cohorts',()=>{
+ assert.equal(juvenile.length,22);assert.equal(aging.length,33);
+ for(const row of [...juvenile,...aging])for(const sex of [0,1]){
+   assert.deepEqual(reference(7*row.week,sex),{mass:row.mean[sex],sd:row.sd[sex]});
+   assert.ok(row.sd[sex]>0&&row.mean[sex]>row.sd[sex]);
+ }
+ assert.deepEqual(reference(630,1),{mass:50.2,sd:8.4});
+ assert.equal(reference(175,0),null);assert.equal(reference(20,1),null);
+ assert.equal(reference(100,0).sd,null);
+ for(let d=-19;d<=630;d++){
+  const c=lifeSetting('family',0,d);
+  assert.ok(milestone(d)&&c.label&&!c.label.includes('null'));
+  assert.equal(c.young,d>=0&&d<21);
+  assert.equal(c.grams!==null,d>=21&&(d<=168||d>=182));
+ }
+});
+test('individual offsets persist across revisits to birth',()=>{
+ const t=createTrack();
+ for(const d of [0,18,21,630,-12,0]){
+   t.link(lifeSetting('family',1,d,9));t.advance(.2);
+   assert.equal(t.s.pups.length,d>=0&&d<21?9:0);
+   t.s.pups.forEach((p,i)=>assert.equal(p.size,variant(i).size));
+ }
+});
+
+import {biometrics,renal,renalAt,markers,interpolate,decodeLabels} from './mouse-evidence.js';
+import {gunzipSync} from 'node:zlib';
+import {readFileSync as readAtlasFile} from 'node:fs';
+test('MRI assets decode independently and preserve original tissue counts',()=>{
+ for(const [id,day,n] of [[146,13,31356],[147,15,null]]){
+  const data=gunzipSync(readAtlasFile(new URL('./ema'+id+'.bin',import.meta.url)));
+  const parts=decodeLabels(data.buffer.slice(data.byteOffset,data.byteOffset+data.length),day);
+  assert.equal(parts.length,10);
+  for(const p of parts){
+   assert.ok(p.count>0&&p.indices.length>0&&p.positions.every(Number.isFinite));
+   assert.ok(p.indices.every(k=>k<p.positions.length/3));
+  }
+  if(n)assert.equal(parts[3].count,n);
+ }
+});
+test('ossified shaft matches the reported CD-1 fitted values and respects coverage',()=>{
+ assert.equal(biometrics(15).femur,null);assert.equal(biometrics(19).femur,null);
+ for(const [j,mm] of [1.06,1.45,1.84,2.23].entries())assert.equal(+biometrics(j+15.5).femur.toFixed(2),mm);
+ assert.equal(biometrics(17).length,null);
+ assert.equal(+biometrics(18.5).skull.toFixed(2),7.55);
+});
+test('aging overlays only at sampled groups and individual values never extrapolate',()=>{
+ assert.equal(renalAt(364),undefined);assert.equal(renalAt(365).months,12);
+ for(const r of renal)for(const [,k,max] of markers)assert.ok(r[k]>=0&&r[k]<=max);
+ const points=new Map([[70,24],[56,20]]);
+ assert.equal(interpolate(points,55),null);assert.equal(interpolate(points,71),null);
+ assert.equal(interpolate(points,63),22);assert.equal(interpolate(points,56),20);
+ assert.equal(interpolate(new Map(),84),null);
+});
+
+import {ageOverlay,tissueFold} from './mouse-evidence.js';
+test('aged WT tissue ratios are reference-normalized and unassigned sites stay off the mesh',()=>{
+ assert.equal(tissueFold.length,13);
+ assert.equal(ageOverlay('off',0,1),null);
+ assert.equal(ageOverlay('old',0,0).colors.aorta,1);
+ assert.equal(ageOverlay('young',0,1).colors.aorta,0);
+ for(const i of [1,9])assert.deepEqual(ageOverlay('old',i,0).colors,{});
+ assert.equal(ageOverlay('hist',2,0).colors.adrenals,null);
+ for(const v of Object.values(ageOverlay('old',-1,1).colors))assert.ok(v>=0&&v<=1);
+});
+test('E14 OPT has one reconstructed surface without organ annotations',()=>{
+ const data=gunzipSync(readAtlasFile(new URL('./ema79.bin',import.meta.url)));
+ const parts=decodeLabels(data.buffer.slice(data.byteOffset,data.byteOffset+data.length),14);
+ assert.equal(parts.length,1);assert.equal(parts[0].name,'Body');
+ assert.ok(parts[0].positions.every(Number.isFinite));
 });

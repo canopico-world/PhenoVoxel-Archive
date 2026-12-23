@@ -13,7 +13,8 @@ const layers={
 export const layerList=Object.entries(layers);
 layers.overview=['Together',[layers.circulation[1],layers.air[1],layers.motor[1]].join(' '),'Watch the heart, lungs and limb muscles together. Try Run at ¼ speed, then rest. Heart and breathing rates recover on separate clocks.'];
 export const views=[['overview',layers.overview],...layerList];
-export function physiologyView(a,mode){
+layers.renal=['Kidneys','kidney-left kidney-right renal-arteries renal-vein-stems'];
+export function physiologyView(a,mode,colors){
  const native=new T.Group();a.body.add(native);
  const [skin,fur]=a.exterior.get('living:skin').children;
  const old=skin.material,hair=fur.visible,heat={value:0};
@@ -32,7 +33,7 @@ export function physiologyView(a,mode){
    covers.push([m,m.material]);m.material=tint;
  });
  skin.material=veil;fur.visible=false;
- const parts=layers[mode][1].split(' ').map(id=>{
+ const parts=(colors?Object.keys(colors):layers[mode][1].split(' ')).map(id=>{
    const source=a.parts.get('living:'+id);
    const g=source.geometry.clone();g.computeBoundingBox();
    const center=g.boundingBox.getCenter(new T.Vector3());
@@ -106,6 +107,17 @@ export function physiologyView(a,mode){
            p.getZ(i)-.12*a*(bind.rest.getZ(i)-m.z));
        }
        mat.emissiveIntensity=.14+.62*peak;
+     }
+     if(colors){
+       if(colors[id]===null)mat.color.set(0x68caff);
+       else mat.color.set(0x32b4bb).lerp(warm,colors[id]);
+       mat.emissive.copy(mat.color);mat.emissiveIntensity=.32;
+     }
+     if(mode==='renal'){
+       if(id.startsWith('kidney')){
+         mat.color.set(0x32b4bb).lerp(warm,s.study.renalIntensity);
+         mat.emissive.copy(mat.color);mat.emissiveIntensity=.34;
+       }else mat.color.set(id==='renal-arteries'?0xd3544e:0x4f87da);
      }
      if(mode==='neural')mat.emissiveIntensity=.12+(id==='olfactory'?(s.act==='sniff'?.7:0):id==='medulla'?v.inflation*.48:id==='brain-hypothalamus'?v.heat:pose.moving*(.5+.4*Math.sin(6.283*s.phase)));
      if(mode==='gut'){

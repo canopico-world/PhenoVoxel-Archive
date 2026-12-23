@@ -1,3 +1,6 @@
+import {ageOverlay,scan,interpolate,weightAt} from './mouse-evidence.js';
+import {setFigure} from './mouse-evidence-panel.js';
+import {developmentHTML,drawAge} from './mouse-development.js';
 import {extensions,lifeSetting,references} from './mouse-cage-life.js';
 import {investigations} from './mouse-investigations.js';
 import {setting,signal} from './mouse-cage-study.js';
@@ -10,12 +13,12 @@ export function linkedHTML(){
     <option value="">Free roam · Link a study…</option>
     ${studies.map((s,j)=>'<option value="'+s.id+'">'+number(j)+' · '+s.title+'</option>').join('')}
     </select><button data-unlink hidden>Free roam</button></div>
-    <div class="mouse-row" data-quick><button data-jump="ear">Ear growth</button><button data-jump="pigment">Coat</button><button data-jump="family">Birth to adult</button><button data-jump="nursery">Mother &amp; pups</button></div>
+    <div class="mouse-row" data-quick><button data-jump="ear">Ear growth</button><button data-jump="pigment">Coat</button><button data-jump="family">Pregnancy & growth</button><button data-jump="nursery">Mother &amp; pups</button></div>
     <section class="mc-vars" hidden>
       <div class="mouse-row" data-conditions></div>
       <div class="mouse-row" data-days hidden><button data-day="0">Baseline</button><button data-day="1">Day 5</button></div>
       <div class="mouse-row" data-litter hidden>Example litter ${[6,7,8,9].map(n=>'<button data-count-pups="'+n+'">'+n+'</button>').join('')}</div>
-      <label data-control hidden><span></span><output></output><input type="range"></label>
+      ${developmentHTML}<label data-control hidden><span></span><output></output><input type="range"></label>
       <div class="mouse-row" data-timebar hidden><button data-grow>Play growth</button><button data-birth>Birth</button><button data-wean>Day 21</button><button data-end>End</button></div>
       <div class="mouse-row mc-actions"><button data-inside>Show coat</button><button data-detail>Organ</button>
       <button data-next-trial hidden>New trial</button></div>
@@ -38,7 +41,12 @@ export function linkedPanel(panel,{change,play,onInside,onDetail}){
   const q=s=>panel.querySelector(s),picker=q('[data-cage-study]'),slider=q('[data-control] input');
   const vars=q('.mc-vars'),notes=q('.mc-notes');
   let c=null,trial=0,inside=true,detail=false,day=1;
-  let count=8,running=false,time=0;
+  let count=8,running=false,time=0,individual=0,viewMode='portrait';
+  let region=-1,closed=false;
+  const readings=new Map();
+  const log=()=>{const k=individual+'/'+c.index;if(!readings.has(k))readings.set(k,new Map());return readings.get(k);};
+  const membranes={sacs:true,placenta:true};
+  const sexes=[0,1,0,1,1,0,0,1,0];
   const make=(id,index,x)=>extensions.some(s=>s.id===id)?lifeSetting(id,index,x,count):setting(id,index,x,day);
   function view(v,d){
     inside=v;detail=d;
@@ -67,7 +75,30 @@ export function linkedPanel(panel,{change,play,onInside,onDetail}){
     q('[data-trial-state]').textContent=text;
   }
   function apply(reset=false){
-    if(!c){change(null,0,true);return;}
+    if(!c){drawAge(q,c,sexes);change(null,0,true);return;}
+    if(c.id==='family'){
+      if(c.x>=21)viewMode='cage';
+      if(viewMode==='uterus'&&(c.x< -14||c.x>=0))viewMode=c.x<0?'portrait':'cage';
+      if(viewMode==='bone'&&c.x< -7)viewMode='portrait';
+      c.region=viewMode==='bone'?8:region;c.points=log();c.reading=c.points.get(c.x);
+      const mode=q('[data-aging-mode]');
+      if(c.x<84)mode.value='off';
+      c.ageMap=ageOverlay(mode.value,Number(q('[data-aging-focus]').value||'-1'),c.index);
+      c.marker=+q('[data-marker-readout]').value;
+      c.estimated=!c.reading&&q('[data-between]').checked;
+      if(c.estimated)c.reading=interpolate(c.points,c.x);
+      const reading=weightAt(c);
+      if(reading)c.label=reading.source+' · '+Number(c.reading.toFixed(2))+' g';
+      if(((['portrait','bone'].includes(viewMode)&&[-6,-4].includes(c.x))||(viewMode==='portrait'&&c.x===-5))&&!c.scan&&!c.loading&&!c.scanError){
+        const pending=c;pending.loading=true;
+        scan(c.x+19).then(data=>{pending.scan=data;},()=>{pending.scanError=true;}).then(()=>{
+          if(!closed&&c===pending)apply();
+        });
+      }
+      Object.assign(c,membranes);c.individual=individual;c.view=viewMode;
+      q('[data-end]').textContent='90 weeks';
+    }else q('[data-end]').textContent='End';
+    drawAge(q,c,sexes);
     const {study,result}=c;
     panel.querySelectorAll('[data-condition]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.condition===c.index)));
     panel.querySelectorAll('[data-day]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.day===day)));
@@ -93,11 +124,11 @@ export function linkedPanel(panel,{change,play,onInside,onDetail}){
   }
   function choose(initial){
     if(initial?.id==='nursery')initial={id:'family',x:4};
-    running=false;count=8;
+    running=false;count=8;individual=0;viewMode=initial?.x>=0?'cage':'portrait';
     const s=studies.find(s=>s.id===initial?.id);
     trial=0;day=1;
     picker.value=s?.id||'';
-    c=s?make(s.id,initial.index,initial.x):null;
+    c=s?make(s.id,s.id==='family'?sexes[0]:initial.index,initial.x):null;
     q('[data-quick]').hidden=!!s;
     vars.hidden=notes.hidden=q('[data-unlink]').hidden=!s;
     if(s){
@@ -118,6 +149,7 @@ export function linkedPanel(panel,{change,play,onInside,onDetail}){
   q('[data-unlink]').onclick=()=>choose(null);
   q('[data-conditions]').onclick=e=>{
     const b=e.target.closest('[data-condition]');if(!b)return;
+    if(c.id==='family')sexes[individual]=+b.dataset.condition;
     c=make(c.id,+b.dataset.condition,c.x);apply();
   };
   q('[data-days]').onclick=e=>{
@@ -127,15 +159,60 @@ export function linkedPanel(panel,{change,play,onInside,onDetail}){
   function seek(x,auto=false){
     running=auto;slider.value=x;c=make(c.id,c.index,x);apply();
   }
-  slider.oninput=()=>seek(+slider.value);
-  q('[data-litter]').onclick=e=>{
-    if(e.target.dataset.countPups){count=+e.target.dataset.countPups;seek(c.x);}
+  q('[data-aging-mode]').onchange=()=>{q('[data-aging-focus]').value='-1';seek(c.x);};
+  q('[data-aging-focus]').onchange=()=>seek(c.x);
+  q('[data-records]').onclick=e=>{
+    if(!e.target.dataset.record)return;
+    q('[data-aging-mode]').value='off';
+    const x=+e.target.dataset.record;
+    viewMode=x<0?'portrait':'cage';region=-1;seek(x);
   };
-  q('[data-birth]').onclick=()=>seek(0);
+  q('[data-organ-scan]').onchange=e=>{region=+e.target.value;running=false;apply();};
+  q('[data-kidney-figure]').onchange=()=>setFigure(q);
+  q('[data-kidney-evidence]').ontoggle=()=>{if(q('[data-kidney-evidence]').open)setFigure(q);};
+  q('[data-between]').onchange=()=>seek(c.x);
+  q('[data-marker-readout]').onchange=e=>{
+    q('[data-kidney-figure]').value=['0','2','1','1'][+e.target.value];
+    seek(c.x);
+  };
+  q('[data-own-save]').onclick=()=>{
+    const inp=q('[data-own-input]');
+    if(!inp.value||!inp.reportValidity()){q('[data-own-message]').textContent='Enter a mass in grams between 0.1 and 100.';return;}
+    log().set(c.x,+inp.value);seek(c.x);
+  };
+  q('[data-own-clear]').onclick=()=>{log().delete(c.x);seek(c.x);};
+  q('[data-own-input]').onfocus=()=>{if(running)seek(c.x);};
+  slider.oninput=()=>seek(+slider.value);
+  q('[data-individual]').onchange=e=>{
+    individual=+e.target.value;c=make('family',sexes[individual],c.x);apply();
+  };
+  q('[data-adjust]').onclick=e=>{
+    if(e.target.dataset.delta)seek(c.x+Number(e.target.dataset.delta));
+  };
+  q('[data-membranes]').onclick=e=>{
+    const k=e.target.dataset.membranePart;if(!k)return;
+    membranes[k]=!membranes[k];apply();
+  };
+  q('[data-steps]').onclick=e=>{
+    if(e.target.dataset.at==null)return;
+    const x=+e.target.dataset.at;
+    if(x<0&&c.x>=0)viewMode='portrait';
+    if(x>=0&&x<21&&c.x>=21)viewMode='portrait';
+    seek(x);
+  };
+  q('[data-views]').onclick=e=>{
+    if(!e.target.dataset.devview)return;
+    viewMode=e.target.dataset.devview;seek(c.x);
+  };
+  q('[data-litter]').onclick=e=>{
+    if(e.target.dataset.countPups){count=+e.target.dataset.countPups;if(individual>=count){individual=0;c.index=sexes[0];}seek(c.x);}
+  };
+  q('[data-birth]').onclick=()=>{viewMode='cage';seek(0);};
   q('[data-wean]').onclick=()=>seek(21);
   q('[data-end]').onclick=()=>seek(+slider.max);
   q('[data-grow]').onclick=()=>{
     if(running){seek(c.x);return;}
+    if(c.id==='family'&&c.x>=+slider.max)viewMode='portrait';
     time=c.x>=+slider.max?+slider.min:c.x;
     seek(time,true);play();
   };
@@ -144,11 +221,12 @@ export function linkedPanel(panel,{change,play,onInside,onDetail}){
   q('[data-detail]').onclick=()=>{view(true,!detail);onDetail(detail);};
   return {choose,view,trialNote,hold(){if(running)seek(c.x);},advance(dt){
     if(!running||!c?.life)return;
-    time+=dt*(c.id==='ear'?.55:c.x<21?2:4);
+    time+=dt*(c.id==='ear'?.55:c.id==='family'?(c.x<21?1.5:c.x<84?7:35):c.x<21?2:4);
     const x=Math.min(+slider.max,Math.floor(time/+slider.step)*+slider.step);
     if(x!==c.x)seek(x,x<+slider.max);
   },restart(s){trial=0;trialNote(s);},dispose(){
-    slider.oninput=null;picker.onchange=null;
+    closed=true;q('[data-records]').onclick=q('[data-kidney-evidence]').ontoggle=q('[data-own-input]').onfocus=null;
+    q('[data-adjust]').onclick=q('[data-membranes]').onclick=q('[data-steps]').onclick=q('[data-views]').onclick=null;slider.oninput=null;picker.onchange=null;
     panel.querySelectorAll('[data-conditions],[data-days]').forEach(n=>n.onclick=null);
   }};
 }

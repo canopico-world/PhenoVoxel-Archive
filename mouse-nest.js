@@ -1,4 +1,5 @@
 // Fixed-step nursery. Distances in display mm. Teaching choreography, not tracking data.
+import {variant} from './mouse-growth.js';
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const smooth=(x)=>{x=clamp(x,0,1);return x*x*(3-2*x);};
 export const pupScale=day=>.95+.84*smooth(day/21);
@@ -9,7 +10,7 @@ export function makeLitter(s){
   const seed=(s.seed*13+j*79)%317;
   const a=j*2.39996+seed*.01,r=11*Math.sqrt(j+.25);
   return {x:-84+r*Math.cos(a),z:-42+r*Math.sin(a),yaw:a,seed,
-   size:.94+seed%11*.012,vx:0,vz:0,lift:0,drive:0};
+   size:variant(j).size,vx:0,vz:0,lift:0,drive:0};
  });
 }
 export function nursery(s,dt){
