@@ -51,7 +51,8 @@ export function packagePages({root=process.cwd(),budget=PAGE_BUDGET}={}) {
     if(updated!==original)fs.writeFileSync(file,updated);
   }
   for(const target of targets)fs.unlinkSync(target); // Only verified, regenerable dist copies.
-  fs.copyFileSync(path.join(root,'archive-delivery-v0708.json'),path.join(dist,'archive-delivery-v0708.json'));
+  // Keep every source hash and mapping. Omit whitespace in the downloadable manifest.
+  fs.writeFileSync(path.join(dist,'archive-delivery-v0708.json'),JSON.stringify(manifest));
   const links=Object.entries(manifest.files).map(([name,e])=>`<li><a href="${escape(e.url)}">${escape(name)}</a> <small>${(e.bytes/1048576).toFixed(2)} MiB</small></li>`).join('\n');
   fs.writeFileSync(path.join(dist,'asset-archive.html'),`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PhenoVoxel source asset library</title><style>body{max-width:60rem;margin:2rem auto;padding:0 1rem;background:#102126;color:#e9efe5;font:16px system-ui}a{color:#c5dcb1;overflow-wrap:anywhere}li{margin:.8rem 0}input{font:inherit;padding:.7rem;width:90%}small{color:#adbbb8}</style><h1>Source asset library</h1><p>Unmodified, versioned files from the public PhenoVoxel repository. Source credits and individual licences remain applicable. Large files download on demand.</p><p><a href="./">Return to the collection</a> · <a href="archive-delivery-v0708.json">File hashes and provenance</a></p><label>Find a file <input type="search" id="find"></label><ul>${links}</ul><script>document.querySelector('#find').addEventListener('input',e=>{for(const row of document.querySelectorAll('li'))row.hidden=!row.textContent.toLowerCase().includes(e.target.value.toLowerCase());});</script></html>`);
   // Preserve browser navigation to old binary download URLs. No arbitrary redirect destinations.

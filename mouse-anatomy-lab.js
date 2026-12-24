@@ -12,6 +12,30 @@ export function mountMouseLab({viewer,host}){
   panel.querySelector('[data-controls]').after(walking);
   host.append(panel);
   const $=s=>panel.querySelector(s),container=document.querySelector('#viewer');
+  const launch=document.createElement('button');
+  launch.textContent='Zoom through the heart · Mouse to molecule';
+  launch.style.cssText='width:100%;min-height:46px;margin:10px 0;background:#bce7d0;color:#102932';
+  launch.dataset.scaleLaunch='';
+  $('[data-open-interior]').before(launch);
+  const fromHeart=launch.cloneNode(true);
+  fromHeart.hidden=true;fromHeart.textContent='Follow heart muscle to DNA';
+  $('[data-isolate]').after(fromHeart);
+  let stopZoom,pending=false,closed=false;
+  async function zoom(step){
+    if(pending||closed)return;
+    const atlas=viewer.mouseState();if(!atlas)return;
+    pending=true;launch.disabled=fromHeart.disabled=true;
+    launch.textContent='Preparing heart atlas…';
+    try{
+      const [module]=await Promise.all([import('./mouse-scale.js'),atlas.openInterior()]);
+      if(!closed&&atlas===viewer.mouseState()){
+        refresh();stopZoom=module.openScale(atlas,step);
+      }
+    }catch(error){console.error(error);$('[role=status]').textContent='Unable to open the heart journey. Try again after the model loads.'}
+    finally{pending=false;launch.disabled=fromHeart.disabled=false;launch.textContent='Zoom through the heart · Mouse to molecule'}
+  }
+  launch.onclick=()=>zoom(0);fromHeart.onclick=()=>zoom(1);
+  let tourLink=new URLSearchParams(location.search).get('zoom')==='heart';
   $('[data-cell-source]').href=cellSource;
   const grades={source:'Source label',labelled:'Source label',labeled:'Source label',traced:'Traced from source',simulated:'Simulated'};
   const grade=g=>grades[g]||g.replaceAll('-',' ');
@@ -48,6 +72,7 @@ export function mountMouseLab({viewer,host}){
     $('[data-list]').replaceChildren(frag);
   }
   function select(id){
+    fromHeart.hidden=!id.startsWith('living:heart-');
     const r=viewer.mouseState().structures.find(s=>s.id===id);if(!r)return;selected=id;action({id,show:true,selected:id});
     $('[data-title]').textContent=r.name;$('[data-proof]').textContent=grade(r.evidence)+' · '+r.systems.join(' / ');
     $('[data-detail]').textContent=r.description;$('[data-basis]').textContent=(r.basis||[]).join(' · ');
@@ -55,6 +80,7 @@ export function mountMouseLab({viewer,host}){
   }
   function refresh(relist=true){
     const a=viewer.mouseState();if(!a)return;
+    if(tourLink){tourLink=false;requestAnimationFrame(()=>zoom(0))}
     if(!a.interiorReady){
       $('[data-open-interior]').disabled=opening;
       if(!opening)$('[role=status]').textContent='Exterior view · open the atlas to explore internal structures.';
@@ -77,7 +103,7 @@ export function mountMouseLab({viewer,host}){
     b.onclick=()=>{const ids=viewer.mouseState().structures.filter(r=>r.systems.includes(group)).map(r=>r.id);action({ids,show:b.getAttribute('aria-pressed')!=='true'});refresh()};$('[data-systems]').append(b);
   }
   $('[data-find]').oninput=list;$('[data-grade]').onchange=list;
-  $('[data-overview]').onclick=()=>{selected=null;$('[data-find]').value='';$('[data-grade]').value='';
+  $('[data-overview]').onclick=()=>{fromHeart.hidden=true;selected=null;$('[data-find]').value='';$('[data-grade]').value='';
     $('[data-title]').textContent='Select a structure';
     for(const key of ['proof','detail','basis'])$('[data-'+key+']').textContent='';
     $('[data-isolate]').disabled=$('[data-aim]').disabled=true;
@@ -101,5 +127,5 @@ export function mountMouseLab({viewer,host}){
   const picked=e=>select(e.detail);container.addEventListener('mouse-pick',picked);
   const obs=new MutationObserver(changes=>{if(changes.some(c=>c.attributeName==='data-model'))refresh();if(document.activeElement!==$('[data-time]'))$('[data-time]').value=container.dataset.poseTime||0;});
   obs.observe(container,{attributes:true,attributeFilter:['data-model','data-pose-time']});refresh();
-  return ()=>{clearResearch();actions?.removeEventListener('click',revealWhiskers,true);obs.disconnect();container.removeEventListener('mouse-pick',picked);panel.remove()};
+  return ()=>{closed=true;stopZoom?.();clearResearch();actions?.removeEventListener('click',revealWhiskers,true);obs.disconnect();container.removeEventListener('mouse-pick',picked);panel.remove()};
 }
